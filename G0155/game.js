@@ -955,7 +955,7 @@
   function dispatchAction(action, payload = {}) {
     const source = payload.source || 'keyboard';
 
-    if (action === 'start') {
+    if (action === 'start' || action === 'playAgain') {
       currentLevel = 1;
       startGame(1);
       return true;
@@ -2957,7 +2957,7 @@
 
   startBtn.addEventListener('click', () => dispatchAction('start', { source: 'pointer' }));
   if (nextLevelBtn) nextLevelBtn.addEventListener('click', () => dispatchAction('nextLevel', { source: 'pointer' }));
-  restartBtn.addEventListener('click', () => dispatchAction('retry', { source: 'pointer' }));
+  restartBtn.addEventListener('click', () => dispatchAction('playAgain', { source: 'pointer' }));
   retryBarBtn.addEventListener('click', () => dispatchAction('retry', { source: 'pointer' }));
   pauseBtn.addEventListener('click', () => dispatchAction('pause', { source: 'pointer' }));
   resumeBtn.addEventListener('click', () => dispatchAction('pause', { source: 'pointer' }));
