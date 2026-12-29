@@ -215,12 +215,16 @@
     return Math.hypot(cx, cy);
   }
 
-  // Separate Level 2 competing hazard constraint (does not affect Level 1)
+  // Separate Level 2 competing hazard constraint & difficulty limits (does not affect Level 1)
   const LEVEL_2_HAZARD = Object.freeze({
-    chillMultiplier: 1.45,
-    fireBurnMultiplier: 1.25,
-    frostBandHalfWidth: 46,
-    frostBandSpeed: 0.7,
+    chillMultiplier: 1.35,
+    fireBurnMultiplier: 1.2,
+    frostBandHalfWidth: 44,
+    frostBandSpeed: 0.65,
+    gustWarnSec: 3.5,
+    gustDurationBase: 6.5,
+    calmRecoveryMin: 12,
+    startingFire: 78,
   });
   const collectedIds = new Set();
 
