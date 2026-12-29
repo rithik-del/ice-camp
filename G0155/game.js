@@ -215,7 +215,13 @@
     return Math.hypot(cx, cy);
   }
 
-  // Single authoritative set recording EVERY collectible ID already collected (guaranteed collect-once)
+  // Separate Level 2 competing hazard constraint (does not affect Level 1)
+  const LEVEL_2_HAZARD = Object.freeze({
+    chillMultiplier: 1.45,
+    fireBurnMultiplier: 1.25,
+    frostBandHalfWidth: 46,
+    frostBandSpeed: 0.7,
+  });
   const collectedIds = new Set();
 
   // Canonical opening arrangement of interactive objects (explicit position, shape, state, resetValue)
@@ -1615,13 +1621,19 @@
 
     const burnRate = tutorial.active
       ? 1.4
-      : (2.1 + Math.min(1.6, stormTime * 0.014)) * (wind.phase === 'gust' ? 1.4 : 1.0);
+      : (2.1 + Math.min(1.6, stormTime * 0.014)) *
+        (wind.phase === 'gust' ? 1.4 : 1.0) *
+        (currentLevel === 2 ? LEVEL_2_HAZARD.fireBurnMultiplier : 1.0);
     fireFuel = Math.max(tutorial.active ? 55 : 0, fireFuel - burnRate * dt);
 
     const warmRadius = getWarmRadius();
     const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
     const lantern = getPart('tent_lantern');
     const nearLitLantern = lantern && lantern.state === 'complete' && Math.hypot(player.x - lantern.x, player.y - lantern.y) <= 68;
+
+    // Level 2 sweeping frost squall band
+    const frostBandY = CAMP_Y + Math.sin(stormTime * LEVEL_2_HAZARD.frostBandSpeed) * 140;
+    const inFrostBand = currentLevel === 2 && Math.abs(player.y - frostBandY) <= LEVEL_2_HAZARD.frostBandHalfWidth;
 
     if (warmRadius > 0 && distToFire <= warmRadius) {
       const closeness = 1 - Math.max(0, (distToFire - 30) / Math.max(1, warmRadius - 30));
@@ -1638,6 +1650,10 @@
         if (fireFuel <= 0.4) chill += 2.6;
         if (wind.phase === 'gust') chill *= sheltered ? 1.05 : 1.72;
         else if (wind.phase === 'warn') chill *= 1.15;
+      }
+      if (currentLevel === 2) {
+        chill *= LEVEL_2_HAZARD.chillMultiplier;
+        if (inFrostBand && !sheltered) chill *= 1.35;
       }
       if (shieldTimer > 0) chill *= 0.28;
 
