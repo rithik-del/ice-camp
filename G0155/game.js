@@ -112,7 +112,7 @@
       } else if (kind === 'supply') {
         this.tone(420, 620, 0.15, 'sine', 0.07);
         setTimeout(() => this.tone(620, 810, 0.16, 'sine', 0.055), 55);
-      } else if (kind === 'flare') {
+      } else if (kind === 'flare' || kind === 'lantern') {
         this.tone(520, 880, 0.24, 'triangle', 0.075);
       } else {
         this.tone(190, 265, 0.1, 'triangle', 0.065);
@@ -166,6 +166,165 @@
     };
   }
 
+  function cloneShape(shape) {
+    if (shape.type === 'circle') {
+      return { type: 'circle', radius: shape.radius };
+    }
+    return { type: 'rect', w: shape.w, h: shape.h };
+  }
+
+  function getShapeBounds(part) {
+    if (part.shape.type === 'circle') {
+      return { rx: part.shape.radius, ry: part.shape.radius };
+    }
+    return { rx: part.shape.w * 0.5, ry: part.shape.h * 0.5 };
+  }
+
+  // Exact point-vs-shape hit test used for pointer hover/selection
+  function hitTestPart(part, px, py, pad = 6) {
+    const dx = px - part.x;
+    const dy = py - part.y;
+    if (part.shape.type === 'circle') {
+      return Math.hypot(dx, dy) <= part.shape.radius + pad;
+    }
+    return Math.abs(dx) <= part.shape.w * 0.5 + pad && Math.abs(dy) <= part.shape.h * 0.5 + pad;
+  }
+
+  // Distance from point to part perimeter for proximity interaction
+  function distToPart(part, px, py) {
+    const dx = Math.abs(px - part.x);
+    const dy = Math.abs(py - part.y);
+    if (part.shape.type === 'circle') {
+      return Math.max(0, Math.hypot(dx, dy) - part.shape.radius);
+    }
+    const cx = Math.max(0, dx - part.shape.w * 0.5);
+    const cy = Math.max(0, dy - part.shape.h * 0.5);
+    return Math.hypot(cx, cy);
+  }
+
+  // Canonical opening arrangement of EVERY interactive object needed to maintain heat & collect supplies.
+  // Each object carries explicit position, shape, state ('idle' | 'selected' | 'complete'), and immutable resetValue.
+  const OPENING_PARTS = Object.freeze([
+    {
+      id: 'wood_cache',
+      kind: 'wood',
+      label: 'Wood Bundle',
+      actionLabel: 'Grab',
+      position: Object.freeze({ x: 304, y: 316 }),
+      shape: Object.freeze({ type: 'rect', w: 30, h: 20 }),
+      state: 'idle',
+      resetValue: Object.freeze({
+        x: 304,
+        y: 316,
+        shape: Object.freeze({ type: 'rect', w: 30, h: 20 }),
+        state: 'idle',
+        completedAt: 0,
+        stokedTimer: 0,
+      }),
+    },
+    {
+      id: 'hearth',
+      kind: 'hearth',
+      label: 'Campfire Hearth',
+      actionLabel: 'Stoke',
+      position: Object.freeze({ x: CAMP_X, y: CAMP_Y }),
+      shape: Object.freeze({ type: 'circle', radius: 34 }),
+      state: 'idle',
+      resetValue: Object.freeze({
+        x: CAMP_X,
+        y: CAMP_Y,
+        shape: Object.freeze({ type: 'circle', radius: 34 }),
+        state: 'idle',
+        completedAt: 0,
+        stokedTimer: 0,
+      }),
+    },
+    {
+      id: 'supply_crate',
+      kind: 'supply',
+      label: 'Supply Crate',
+      actionLabel: 'Open',
+      position: Object.freeze({ x: 632, y: 362 }),
+      shape: Object.freeze({ type: 'rect', w: 26, h: 24 }),
+      state: 'idle',
+      resetValue: Object.freeze({
+        x: 632,
+        y: 362,
+        shape: Object.freeze({ type: 'rect', w: 26, h: 24 }),
+        state: 'idle',
+        completedAt: 0,
+        stokedTimer: 0,
+      }),
+    },
+    {
+      id: 'coal_seam',
+      kind: 'coal',
+      label: 'Coal Core',
+      actionLabel: 'Gather',
+      position: Object.freeze({ x: 642, y: 212 }),
+      shape: Object.freeze({ type: 'circle', radius: 15 }),
+      state: 'idle',
+      resetValue: Object.freeze({
+        x: 642,
+        y: 212,
+        shape: Object.freeze({ type: 'circle', radius: 15 }),
+        state: 'idle',
+        completedAt: 0,
+        stokedTimer: 0,
+      }),
+    },
+    {
+      id: 'tent_lantern',
+      kind: 'lantern',
+      label: 'Shelter Lantern',
+      actionLabel: 'Light',
+      position: Object.freeze({ x: 274, y: 214 }),
+      shape: Object.freeze({ type: 'circle', radius: 16 }),
+      state: 'idle',
+      resetValue: Object.freeze({
+        x: 274,
+        y: 214,
+        shape: Object.freeze({ type: 'circle', radius: 16 }),
+        state: 'idle',
+        completedAt: 0,
+        stokedTimer: 0,
+      }),
+    },
+  ]);
+
+  let interactiveParts = [];
+  let selectedPartId = null;
+
+  function resetInteractiveParts() {
+    interactiveParts = OPENING_PARTS.map((def) => ({
+      id: def.id,
+      kind: def.kind,
+      label: def.label,
+      actionLabel: def.actionLabel,
+      x: def.resetValue.x,
+      y: def.resetValue.y,
+      shape: cloneShape(def.resetValue.shape),
+      state: def.resetValue.state, // 'idle' | 'selected' | 'complete'
+      selectedBy: 'none', // 'none' | 'pointer' | 'proximity'
+      bob: def.resetValue.x * 0.03 + def.resetValue.y * 0.02,
+      completedAt: def.resetValue.completedAt,
+      stokedTimer: def.resetValue.stokedTimer,
+      resetValue: {
+        x: def.resetValue.x,
+        y: def.resetValue.y,
+        shape: cloneShape(def.resetValue.shape),
+        state: def.resetValue.state,
+        completedAt: def.resetValue.completedAt,
+        stokedTimer: def.resetValue.stokedTimer,
+      },
+    }));
+    selectedPartId = null;
+  }
+
+  function getPart(id) {
+    return interactiveParts.find((p) => p.id === id) || null;
+  }
+
   // Tactical windbreak layout tuned for the 960x540 playfield (low-contrast slate/muted tones)
   const obstacles = [
     { kind: 'tent', x: 256, y: 196, r: 38, shelter: true, angle: -0.22 },
@@ -212,7 +371,6 @@
     const tctx = terrainCanvas.getContext('2d');
     const rng = createRng(99155);
 
-    // 1. Muted polar dusk snowfield gradient (kept cool & low-contrast so warm/bright pickups pop)
     const bg = tctx.createRadialGradient(CAMP_X, CAMP_Y, 44, CAMP_X, CAMP_Y, 610);
     bg.addColorStop(0, '#2a4158');
     bg.addColorStop(0.45, '#1d3247');
@@ -221,7 +379,7 @@
     tctx.fillStyle = bg;
     tctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // 2. Distant glacial ridge silhouette tucked along top horizon band
+    // Distant glacial ridge silhouette tucked along top horizon band
     tctx.save();
     tctx.fillStyle = 'rgba(13, 27, 42, 0.52)';
     tctx.beginPath();
@@ -241,7 +399,7 @@
     tctx.fill();
     tctx.restore();
 
-    // 3. Frozen glacial ice patches (upper-right & lower-left ground storytelling, low contrast)
+    // Frozen glacial ice patches
     const icePatches = [
       { x: 758, y: 120, rx: 112, ry: 52, rot: -0.18 },
       { x: 162, y: 422, rx: 98, ry: 44, rot: 0.22 },
@@ -256,13 +414,11 @@
       tctx.ellipse(0, 0, ip.rx, ip.ry, 0, 0, Math.PI * 2);
       tctx.fill();
 
-      // Subtle glossy ice sheen band
       tctx.fillStyle = 'rgba(165, 210, 240, 0.08)';
       tctx.beginPath();
       tctx.ellipse(-18, -10, ip.rx * 0.56, ip.ry * 0.22, -0.08, 0, Math.PI * 2);
       tctx.fill();
 
-      // Faint hairline fracture lines inside the ice patch
       tctx.strokeStyle = 'rgba(190, 224, 245, 0.12)';
       tctx.lineWidth = 1;
       tctx.beginPath();
@@ -276,7 +432,7 @@
       tctx.restore();
     }
 
-    // 4. Wind-carved sastrugi snow drifts
+    // Wind-carved sastrugi snow drifts
     for (let i = 0; i < 22; i++) {
       const dx = rng() * WORLD_W;
       const dy = rng() * WORLD_H;
@@ -300,12 +456,12 @@
       tctx.restore();
     }
 
-    // 5. Soft trodden expedition footpaths linking hearth -> tent -> gathering quadrants
+    // Trodden expedition footpaths connecting hearth to the opening interactive objects
     const trails = [
-      [CAMP_X - 30, CAMP_Y - 14, 286, 224],
-      [CAMP_X + 26, CAMP_Y + 8, 636, 312],
-      [CAMP_X - 18, CAMP_Y + 24, 336, 366],
-      [CAMP_X + 22, CAMP_Y - 20, 670, 204],
+      [CAMP_X - 28, CAMP_Y - 14, 280, 220],
+      [CAMP_X - 30, CAMP_Y + 12, 304, 316],
+      [CAMP_X + 26, CAMP_Y + 16, 632, 362],
+      [CAMP_X + 24, CAMP_Y - 16, 642, 212],
     ];
     tctx.save();
     tctx.strokeStyle = 'rgba(14, 26, 40, 0.28)';
@@ -314,12 +470,12 @@
     for (const [x1, y1, x2, y2] of trails) {
       tctx.beginPath();
       tctx.moveTo(x1, y1);
-      tctx.quadraticCurveTo((x1 + x2) * 0.5, (y1 + y2) * 0.5 + 10, x2, y2);
+      tctx.quadraticCurveTo((x1 + x2) * 0.5, (y1 + y2) * 0.5 + 8, x2, y2);
       tctx.stroke();
     }
     tctx.restore();
 
-    // 6. Packed snow clearing around campfire hearth
+    // Packed snow clearing around campfire hearth
     tctx.save();
     tctx.translate(CAMP_X, CAMP_Y);
     const pad = tctx.createRadialGradient(0, 0, 20, 0, 0, 108);
@@ -332,7 +488,7 @@
     tctx.fill();
     tctx.restore();
 
-    // 7. Subtle frost sparkle specks across ground
+    // Frost sparkle specks
     for (let i = 0; i < 185; i++) {
       const sx = rng() * WORLD_W;
       const sy = rng() * WORLD_H;
@@ -344,7 +500,7 @@
       tctx.fill();
     }
 
-    // 8. Muted playable perimeter dashed trail inside the pine ring
+    // Playable perimeter trail inside the pine ring
     tctx.save();
     tctx.strokeStyle = 'rgba(155, 196, 228, 0.14)';
     tctx.lineWidth = 1.6;
@@ -360,7 +516,7 @@
     tctx.stroke();
     tctx.restore();
 
-    // 9. Crisp corner survey brackets marking all 4 corners of the 960x540 playfield
+    // Corner survey brackets marking all 4 corners of the 960x540 playfield
     tctx.save();
     const padC = 14;
     const arm = 16;
@@ -428,16 +584,11 @@
   let shakeTime = 0;
   let shakeAmp = 0;
 
-  // Structured 3-step tutorial challenge (keeps later blizzard hazards inactive until mastered)
-  // Step 1: Grab wood (first interaction hint removed immediately after success)
-  // Step 2: Bring wood to campfire (stoke fire)
-  // Step 3: Collect supply crate (unlocks full storm survival)
+  // Structured 3-step tutorial (wood_cache -> hearth -> supply_crate)
   const tutorial = {
     active: true,
-    step: 1, // 1: wood | 2: fire | 3: supply | 0: complete
-    targetId: 0,
+    step: 1, // 1: wood_cache | 2: hearth | 3: supply_crate | 0: complete
   };
-  let nextItemId = 1;
 
   const wind = {
     phase: 'calm', // 'calm' | 'warn' | 'gust'
@@ -453,7 +604,7 @@
     vx: 0,
     vy: 0,
     r: 13,
-    angle: -0.22,
+    angle: Math.PI - 0.16,
     stamina: 100,
     walkPhase: 0,
     stepDist: 0,
@@ -471,7 +622,9 @@
     }
   }
 
-  let items = [];
+  // Dynamic post-tutorial pickups (spawned after the opening camp arrangement is completed)
+  let dynamicItems = [];
+  let nextItemId = 1;
   let particles = [];
   let footprints = [];
   let popups = [];
@@ -537,22 +690,7 @@
     shakeTime = Math.max(shakeTime, duration);
   }
 
-  function createItem(kind, x, y, isTutorial = false) {
-    const it = {
-      id: nextItemId++,
-      kind,
-      x,
-      y,
-      r: kind === 'supply' ? 14 : kind === 'coal' ? 13 : 15,
-      age: isTutorial ? 0.28 : 0,
-      bob: Math.random() * Math.PI * 2,
-      isTutorial,
-    };
-    items.push(it);
-    return it;
-  }
-
-  function spawnItem(forcedKind) {
+  function spawnDynamicItem(forcedKind) {
     const roll = Math.random();
     let kind = forcedKind;
     if (!kind) {
@@ -588,7 +726,15 @@
       }
       if (blocked) continue;
 
-      for (const it of items) {
+      for (const part of interactiveParts) {
+        if (part.state !== 'complete' && Math.hypot(x - part.x, y - part.y) < 48) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) continue;
+
+      for (const it of dynamicItems) {
         if (Math.hypot(x - it.x, y - it.y) < 52) {
           blocked = true;
           break;
@@ -596,42 +742,40 @@
       }
       if (blocked) continue;
 
-      createItem(kind, x, y, false);
+      dynamicItems.push({
+        id: nextItemId++,
+        kind,
+        x,
+        y,
+        r: kind === 'supply' ? 14 : kind === 'coal' ? 13 : 15,
+        age: 0,
+        bob: Math.random() * Math.PI * 2,
+      });
       return true;
     }
     return false;
-  }
-
-  // Deterministic tutorial layout so the scene reads cleanly right from the first frame
-  function seedTutorialScene() {
-    items = [];
-    const tutWood = createItem('wood', CAMP_X - 176, CAMP_Y + 38, true);
-    tutorial.active = true;
-    tutorial.step = 1;
-    tutorial.targetId = tutWood.id;
   }
 
   function finishTutorial() {
     if (!tutorial.active) return;
     tutorial.active = false;
     tutorial.step = 0;
-    tutorial.targetId = 0;
     stormTime = 0;
     wind.phase = 'calm';
-    wind.timer = 15; // First blizzard warning arrives 15s after mastering the tutorial
+    wind.timer = 15;
     score += 100;
     audio.tutorialDone();
     burst(player.x, player.y, 18, '#ffd97d', 36, 128, 0.34, 0.72, 3.2);
     addPopup(CAMP_X, CAMP_Y - 58, 'CAMP READY · +100', '#ffe69e');
 
-    // Populate camp with fresh outer supplies once tutorial concludes
-    spawnItem('wood');
-    spawnItem('wood');
-    spawnItem('coal');
-    spawnItem('supply');
+    spawnDynamicItem('wood');
+    spawnDynamicItem('wood');
+    spawnDynamicItem('coal');
+    spawnDynamicItem('supply');
     spawnTimer = 2.6;
   }
 
+  // Exact full reset reproducing the opening Ice Camp arrangement from immutable resetValue records
   function resetWorld(nextMode) {
     mode = nextMode;
     elapsed = 0;
@@ -649,6 +793,9 @@
     wind.timer = 15;
     wind.strength = 0;
 
+    tutorial.active = true;
+    tutorial.step = 1;
+
     player.x = CAMP_X - 78;
     player.y = CAMP_Y + 22;
     player.vx = 0;
@@ -663,13 +810,17 @@
     player.shiver = 0;
     resetScarf();
 
+    pointer.active = false;
+    pointer.hovering = false;
+    resetInteractiveParts();
+
+    dynamicItems = [];
     particles = [];
     footprints = [];
     popups = [];
     tossedLogs = [];
     spawnTimer = 2.4;
 
-    seedTutorialScene();
     syncOverlays();
     updateHud();
   }
@@ -831,6 +982,109 @@
     }
   }
 
+  function completePart(part) {
+    if (part.state === 'complete' && part.kind !== 'hearth') return;
+    part.state = 'complete';
+    part.selectedBy = 'none';
+    part.completedAt = elapsed;
+
+    if (part.kind === 'hearth') {
+      part.stokedTimer = 4.2;
+      if (tutorial.active && tutorial.step === 2) {
+        tutorial.step = 3;
+      }
+    } else if (part.kind === 'wood') {
+      player.carrying.push('wood');
+      score += 10;
+      audio.pickup('wood');
+      burst(part.x, part.y, 8, '#f2b874', 28, 82, 0.24, 0.46, 2.7);
+      addPopup(part.x, part.y - 16, '+WOOD', '#ffe0b3');
+      if (tutorial.active && tutorial.step === 1) {
+        tutorial.step = 2;
+      }
+    } else if (part.kind === 'coal') {
+      player.carrying.push('coal');
+      score += 20;
+      audio.pickup('coal');
+      burst(part.x, part.y, 10, '#ffb357', 30, 88, 0.26, 0.5, 2.8);
+      addPopup(part.x, part.y - 16, '+COAL', '#ffd294');
+    } else if (part.kind === 'supply') {
+      suppliesCollected += 1;
+      heat = Math.min(100, heat + 14);
+      player.stamina = 100;
+      score += 75;
+      audio.pickup('supply');
+      burst(part.x, part.y, 12, '#62f0df', 30, 102, 0.28, 0.54, 2.9);
+      addPopup(part.x, part.y - 16, '+14 HEAT · +75', '#8afff0');
+      if (tutorial.active && tutorial.step === 3) {
+        finishTutorial();
+      }
+    } else if (part.kind === 'lantern') {
+      heat = Math.min(100, heat + 8);
+      score += 25;
+      audio.pickup('lantern');
+      burst(part.x, part.y, 10, '#ffd97d', 22, 74, 0.28, 0.56, 2.8);
+      addPopup(part.x, part.y - 18, 'SHELTER LIT', '#ffe8a8');
+    }
+  }
+
+  // Manages idle / selected / complete transitions across all interactive camp parts
+  function updateInteractiveParts(dt) {
+    selectedPartId = null;
+
+    for (const part of interactiveParts) {
+      part.bob += dt * 3.2;
+
+      if (part.kind === 'hearth' && part.stokedTimer > 0) {
+        part.stokedTimer = Math.max(0, part.stokedTimer - dt);
+        if (part.stokedTimer <= 0 && fireFuel < 94) {
+          part.state = 'idle';
+        }
+      }
+
+      if (part.state === 'complete') {
+        part.selectedBy = 'none';
+        continue;
+      }
+
+      const pointerOver = pointer.hovering && hitTestPart(part, pointer.worldX, pointer.worldY, 8);
+      const nearPlayer =
+        part.kind === 'hearth'
+          ? player.carrying.length > 0 && distToPart(part, player.x, player.y) <= 56
+          : distToPart(part, player.x, player.y) <= 38;
+
+      if (pointerOver) {
+        part.state = 'selected';
+        part.selectedBy = 'pointer';
+        selectedPartId = part.id;
+      } else if (nearPlayer) {
+        part.state = 'selected';
+        part.selectedBy = 'proximity';
+        if (!selectedPartId) selectedPartId = part.id;
+      } else {
+        part.state = 'idle';
+        part.selectedBy = 'none';
+      }
+    }
+
+    // Trigger physical completion actions when explorer reaches the part
+    for (const part of interactiveParts) {
+      if (part.state === 'complete' || part.kind === 'hearth') continue;
+      const reach = part.kind === 'lantern' ? 30 : 20;
+      if (distToPart(part, player.x, player.y) > reach) continue;
+
+      if ((part.kind === 'wood' || part.kind === 'coal') && player.carrying.length >= MAX_FUEL_CARRY) {
+        if (part.fullHintCooldown === undefined || elapsed > part.fullHintCooldown) {
+          addPopup(player.x, player.y - 26, 'PACK FULL', '#ffd2a1');
+          part.fullHintCooldown = elapsed + 1.2;
+        }
+        continue;
+      }
+
+      completePart(part);
+    }
+  }
+
   function updateSnow(dt) {
     const gustBoost = 1 + wind.strength * 2.1;
     for (const s of snow) {
@@ -928,12 +1182,8 @@
         burst(CAMP_X, CAMP_Y - 4, isCoal ? 20 : 12, isCoal ? '#ffcf6b' : '#ff9938', 40, 140, 0.28, 0.68, 3.2);
         addPopup(CAMP_X, CAMP_Y - 30, wasOut ? 'FIRE RELIT!' : `+${fuelGain} FIRE`, '#ffd97d');
 
-        // Advance tutorial Step 2 -> Step 3 (spawns supply crate cleanly)
-        if (tutorial.active && tutorial.step === 2) {
-          const tutSupply = createItem('supply', CAMP_X + 152, CAMP_Y + 84, true);
-          tutorial.step = 3;
-          tutorial.targetId = tutSupply.id;
-        }
+        const hearth = getPart('hearth');
+        if (hearth) completePart(hearth);
       }
     }
 
@@ -952,7 +1202,7 @@
 
     score += dt * (wind.phase === 'gust' ? 9 : 4);
 
-    // Keep blizzard gusts & escalating storm hazards INACTIVE during the structured tutorial
+    // Keep later blizzard hazards INACTIVE until the structured tutorial finishes
     if (tutorial.active) {
       wind.phase = 'calm';
       wind.strength += (0 - wind.strength) * Math.min(1, dt * 4);
@@ -1086,21 +1336,26 @@
 
     sheltered = !tutorial.active && wind.phase === 'gust' && isPlayerSheltered();
 
-    // Campfire fuel burn (holds a safe floor during tutorial so the hearth can't extinguish early)
     const burnRate = tutorial.active
       ? 1.4
       : (2.1 + Math.min(1.6, stormTime * 0.014)) * (wind.phase === 'gust' ? 1.4 : 1.0);
     fireFuel = Math.max(tutorial.active ? 55 : 0, fireFuel - burnRate * dt);
 
-    // Body heat (still chills outside warmth ring during tutorial to teach heat, with a safe floor)
+    // Body heat (hearth warmth ring + lit shelter lantern pocket warmth)
     const warmRadius = getWarmRadius();
     const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
+    const lantern = getPart('tent_lantern');
+    const nearLitLantern = lantern && lantern.state === 'complete' && Math.hypot(player.x - lantern.x, player.y - lantern.y) <= 68;
+
     if (warmRadius > 0 && distToFire <= warmRadius) {
       const closeness = 1 - Math.max(0, (distToFire - 30) / Math.max(1, warmRadius - 30));
       const firePower = 0.55 + (fireFuel / 100) * 0.65;
       const gain = (16 + closeness * 24) * firePower;
       heat = Math.min(100, heat + gain * dt);
       player.shiver = Math.max(0, player.shiver - dt * 3);
+    } else if (nearLitLantern) {
+      heat = Math.min(100, heat + 7.5 * dt);
+      player.shiver = Math.max(0, player.shiver - dt * 2);
     } else {
       let chill = tutorial.active ? 3.2 : 4.9 + Math.min(3.8, stormTime * 0.025);
       if (!tutorial.active) {
@@ -1133,6 +1388,10 @@
       });
     }
 
+    // Update idle / selected / complete states for every interactive camp object
+    updateInteractiveParts(dt);
+
+    // Auto-toss carried fuel into campfire hearth when within stoke reach
     if (player.tossCooldown > 0) player.tossCooldown -= dt;
     if (distToFire <= 76 && player.carrying.length > 0 && player.tossCooldown <= 0) {
       const nextFuel = player.carrying.shift();
@@ -1146,8 +1405,9 @@
       });
     }
 
-    for (let i = items.length - 1; i >= 0; i--) {
-      const it = items[i];
+    // Post-tutorial dynamic pickups
+    for (let i = dynamicItems.length - 1; i >= 0; i--) {
+      const it = dynamicItems[i];
       it.age += dt;
       it.bob += dt * 3.4;
 
@@ -1167,13 +1427,7 @@
         audio.pickup(it.kind);
         burst(it.x, it.y, 8, it.kind === 'coal' ? '#ffb357' : '#f2b874', 28, 82, 0.24, 0.46, 2.7);
         addPopup(it.x, it.y - 12, it.kind === 'coal' ? '+COAL' : '+WOOD', '#ffe0b3');
-        items.splice(i, 1);
-
-        // Immediately clear first-interaction hint on success and advance to Step 2 (stoke fire)
-        if (tutorial.active && tutorial.step === 1 && it.kind === 'wood') {
-          tutorial.step = 2;
-          tutorial.targetId = 0;
-        }
+        dynamicItems.splice(i, 1);
       } else if (it.kind === 'supply') {
         suppliesCollected += 1;
         heat = Math.min(100, heat + 14);
@@ -1182,11 +1436,7 @@
         audio.pickup('supply');
         burst(it.x, it.y, 12, '#62f0df', 30, 102, 0.28, 0.54, 2.9);
         addPopup(it.x, it.y - 12, '+14 HEAT · +75', '#8afff0');
-        items.splice(i, 1);
-
-        if (tutorial.active && tutorial.step === 3) {
-          finishTutorial();
-        }
+        dynamicItems.splice(i, 1);
       } else if (it.kind === 'flare') {
         heat = Math.min(100, heat + 24);
         shieldTimer = Math.max(shieldTimer, 5.5);
@@ -1194,17 +1444,16 @@
         audio.pickup('flare');
         burst(it.x, it.y, 15, '#ff99b8', 36, 120, 0.3, 0.6, 3.1);
         addPopup(it.x, it.y - 12, 'WARMTH SHIELD!', '#ffd6e2');
-        items.splice(i, 1);
+        dynamicItems.splice(i, 1);
       }
     }
 
-    // Normal supply spawning stays paused until tutorial is mastered
     if (!tutorial.active) {
       spawnTimer -= dt;
-      if (spawnTimer <= 0 && items.length < 7) {
-        spawnItem();
-        const fuelOnMap = items.filter((it) => it.kind === 'wood' || it.kind === 'coal').length;
-        if (fuelOnMap < 2) spawnItem('wood');
+      if (spawnTimer <= 0 && dynamicItems.length < 6) {
+        spawnDynamicItem();
+        const fuelOnMap = dynamicItems.filter((it) => it.kind === 'wood' || it.kind === 'coal').length;
+        if (fuelOnMap < 2) spawnDynamicItem('wood');
         spawnTimer = Math.max(1.8, 3.2 - stormTime * 0.01);
       }
     }
@@ -1221,7 +1470,7 @@
     updateHud();
   }
 
-  // Soft aurora shimmer along the upper horizon band (cool low-contrast atmosphere)
+  // Rendering helpers
   function drawAurora(targetCtx) {
     targetCtx.save();
     for (let b = 0; b < 2; b++) {
@@ -1251,7 +1500,6 @@
     targetCtx.restore();
   }
 
-  // Background camp props (low contrast so usable objects stand out)
   function drawSled(targetCtx) {
     targetCtx.save();
     targetCtx.translate(sledProp.x, sledProp.y);
@@ -1262,7 +1510,6 @@
     targetCtx.ellipse(2, 6, 24, 12, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Wooden runners
     targetCtx.strokeStyle = '#384654';
     targetCtx.lineWidth = 3;
     targetCtx.lineCap = 'round';
@@ -1273,13 +1520,11 @@
     targetCtx.lineTo(22, 7);
     targetCtx.stroke();
 
-    // Sled deck planks (muted desaturated wood)
     targetCtx.fillStyle = '#4f4842';
     targetCtx.beginPath();
     targetCtx.roundRect(-16, -6, 30, 12, 2);
     targetCtx.fill();
 
-    // Dusting of snow on rear of sled
     targetCtx.fillStyle = 'rgba(182, 212, 236, 0.45)';
     targetCtx.beginPath();
     targetCtx.ellipse(-8, -1, 9, 4.5, 0, 0, Math.PI * 2);
@@ -1312,6 +1557,21 @@
   }
 
   function drawWarmthGlow(targetCtx) {
+    // Shelter lantern pocket glow when lit ('complete')
+    const lantern = getPart('tent_lantern');
+    if (lantern && lantern.state === 'complete') {
+      targetCtx.save();
+      const lg = targetCtx.createRadialGradient(lantern.x, lantern.y, 4, lantern.x, lantern.y, 70);
+      lg.addColorStop(0, 'rgba(255, 214, 118, 0.34)');
+      lg.addColorStop(0.55, 'rgba(255, 168, 72, 0.14)');
+      lg.addColorStop(1, 'rgba(255, 168, 72, 0)');
+      targetCtx.fillStyle = lg;
+      targetCtx.beginPath();
+      targetCtx.arc(lantern.x, lantern.y, 70, 0, Math.PI * 2);
+      targetCtx.fill();
+      targetCtx.restore();
+    }
+
     const r = getWarmRadius();
     if (r <= 1) return;
 
@@ -1353,11 +1613,326 @@
     }
   }
 
-  function drawCampfire(targetCtx) {
+  // Draws the subtle green-gold checkmark badge signaling a 'complete' interactive object
+  function drawCheckBadge(targetCtx, x, y, color = '#7affd4') {
+    targetCtx.save();
+    targetCtx.translate(x, y);
+    targetCtx.fillStyle = '#0c1f2e';
+    targetCtx.strokeStyle = color;
+    targetCtx.lineWidth = 1.6;
+    targetCtx.beginPath();
+    targetCtx.arc(0, 0, 7, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    targetCtx.strokeStyle = color;
+    targetCtx.lineWidth = 1.8;
+    targetCtx.lineCap = 'round';
+    targetCtx.lineJoin = 'round';
+    targetCtx.beginPath();
+    targetCtx.moveTo(-3, 0.2);
+    targetCtx.lineTo(-0.8, 2.5);
+    targetCtx.lineTo(3.4, -2.4);
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
+
+  // Draws selection reticle matching the part's exact geometry (circle or rect)
+  function drawSelectionFrame(targetCtx, part) {
+    const pulse = 0.5 + 0.5 * Math.sin(globalTime * 7);
+    const { rx, ry } = getShapeBounds(part);
+    const pad = 6 + pulse * 3;
+    const accent = part.kind === 'supply' ? '#7affef' : '#ffe082';
+
+    targetCtx.save();
+    targetCtx.translate(part.x, part.y);
+    targetCtx.strokeStyle = accent;
+    targetCtx.lineWidth = 2.2;
+
+    if (part.shape.type === 'circle') {
+      targetCtx.setLineDash([5, 5]);
+      targetCtx.lineDashOffset = -globalTime * 16;
+      targetCtx.beginPath();
+      targetCtx.arc(0, 0, rx + pad, 0, Math.PI * 2);
+      targetCtx.stroke();
+    } else {
+      const x1 = -(rx + pad);
+      const y1 = -(ry + pad);
+      const x2 = rx + pad;
+      const y2 = ry + pad;
+      const c = 8;
+      targetCtx.lineCap = 'round';
+      targetCtx.beginPath();
+      targetCtx.moveTo(x1, y1 + c); targetCtx.lineTo(x1, y1); targetCtx.lineTo(x1 + c, y1);
+      targetCtx.moveTo(x2 - c, y1); targetCtx.lineTo(x2, y1); targetCtx.lineTo(x2, y1 + c);
+      targetCtx.moveTo(x1, y2 - c); targetCtx.lineTo(x1, y2); targetCtx.lineTo(x1 + c, y2);
+      targetCtx.moveTo(x2 - c, y2); targetCtx.lineTo(x2, y2); targetCtx.lineTo(x2, y2 - c);
+      targetCtx.stroke();
+    }
+
+    targetCtx.restore();
+  }
+
+  // Unified renderer for the 5 core interactive objects with unmistakable idle / selected / complete visuals
+  function drawInteractivePart(targetCtx, part) {
+    const isSelected = part.state === 'selected';
+    const isComplete = part.state === 'complete';
+    const scaleBoost = isSelected ? 1.12 : 1;
+    const hover = isComplete ? 0 : Math.sin(part.bob) * 2.2;
+
+    if (part.kind === 'hearth') {
+      drawCampfire(targetCtx, part);
+      return;
+    }
+
+    if (isSelected) {
+      drawSelectionFrame(targetCtx, part);
+    }
+
+    targetCtx.save();
+    targetCtx.translate(part.x, part.y);
+
+    if (part.kind === 'wood') {
+      if (isComplete) {
+        // Distinct COMPLETE state: cleared snow bed with twine remnant + check badge
+        targetCtx.fillStyle = 'rgba(14, 24, 36, 0.34)';
+        targetCtx.strokeStyle = 'rgba(255, 224, 152, 0.35)';
+        targetCtx.lineWidth = 1.4;
+        targetCtx.setLineDash([4, 4]);
+        targetCtx.beginPath();
+        targetCtx.roundRect(-15, -10, 30, 20, 6);
+        targetCtx.fill();
+        targetCtx.stroke();
+        targetCtx.setLineDash([]);
+        // Loose twine remnant
+        targetCtx.strokeStyle = 'rgba(218, 184, 134, 0.5)';
+        targetCtx.lineWidth = 1.6;
+        targetCtx.beginPath();
+        targetCtx.moveTo(-6, -2);
+        targetCtx.quadraticCurveTo(0, 4, 7, -1);
+        targetCtx.stroke();
+        drawCheckBadge(targetCtx, 13, -9, '#ffd97d');
+      } else {
+        targetCtx.scale(scaleBoost, scaleBoost);
+        targetCtx.fillStyle = 'rgba(4, 10, 18, 0.56)';
+        targetCtx.beginPath();
+        targetCtx.ellipse(0, 10, 15, 7, 0, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = isSelected ? 'rgba(255, 218, 118, 0.45)' : 'rgba(255, 198, 102, 0.28)';
+        targetCtx.beginPath();
+        targetCtx.arc(0, hover, 21, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.translate(0, hover);
+        drawWoodGlyph(targetCtx, isSelected);
+      }
+    } else if (part.kind === 'coal') {
+      if (isComplete) {
+        // Distinct COMPLETE state: excavated dim ember socket + check badge
+        targetCtx.fillStyle = 'rgba(18, 22, 30, 0.58)';
+        targetCtx.strokeStyle = 'rgba(255, 180, 96, 0.35)';
+        targetCtx.lineWidth = 1.4;
+        targetCtx.beginPath();
+        targetCtx.arc(0, 0, 13, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.stroke();
+        targetCtx.fillStyle = 'rgba(255, 128, 48, 0.28)';
+        targetCtx.beginPath();
+        targetCtx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        targetCtx.fill();
+        drawCheckBadge(targetCtx, 12, -10, '#ffbe66');
+      } else {
+        targetCtx.scale(scaleBoost, scaleBoost);
+        targetCtx.fillStyle = 'rgba(4, 10, 18, 0.56)';
+        targetCtx.beginPath();
+        targetCtx.ellipse(0, 10, 13, 6.5, 0, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = isSelected ? 'rgba(255, 178, 72, 0.5)' : 'rgba(255, 152, 48, 0.32)';
+        targetCtx.beginPath();
+        targetCtx.arc(0, hover, 20, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.translate(0, hover);
+        drawCoalGlyph(targetCtx, part.bob, isSelected);
+      }
+    } else if (part.kind === 'supply') {
+      if (isComplete) {
+        // Distinct COMPLETE state: opened empty crate with folded flaps + check badge
+        targetCtx.fillStyle = 'rgba(16, 46, 54, 0.58)';
+        targetCtx.strokeStyle = 'rgba(122, 255, 239, 0.45)';
+        targetCtx.lineWidth = 1.6;
+        targetCtx.beginPath();
+        targetCtx.roundRect(-12, -8, 24, 18, 3.5);
+        targetCtx.fill();
+        targetCtx.stroke();
+        // Open dark interior
+        targetCtx.fillStyle = 'rgba(8, 20, 28, 0.8)';
+        targetCtx.fillRect(-8, -5, 16, 10);
+        // Folded open side flaps
+        targetCtx.fillStyle = '#246c75';
+        targetCtx.fillRect(-16, -9, 5, 10);
+        targetCtx.fillRect(11, -9, 5, 10);
+        drawCheckBadge(targetCtx, 13, -10, '#7affef');
+      } else {
+        targetCtx.scale(scaleBoost, scaleBoost);
+        targetCtx.fillStyle = 'rgba(4, 10, 18, 0.56)';
+        targetCtx.beginPath();
+        targetCtx.ellipse(0, 10, 14, 6.8, 0, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.fillStyle = isSelected ? 'rgba(98, 255, 236, 0.48)' : 'rgba(72, 248, 224, 0.3)';
+        targetCtx.beginPath();
+        targetCtx.arc(0, hover, 21, 0, Math.PI * 2);
+        targetCtx.fill();
+        targetCtx.translate(0, hover);
+        drawSupplyGlyph(targetCtx, isSelected);
+      }
+    } else if (part.kind === 'lantern') {
+      // Shelter lantern outside tent doorway
+      targetCtx.scale(scaleBoost, scaleBoost);
+      targetCtx.fillStyle = 'rgba(4, 10, 18, 0.5)';
+      targetCtx.beginPath();
+      targetCtx.ellipse(0, 10, 10, 5, 0, 0, Math.PI * 2);
+      targetCtx.fill();
+
+      if (isComplete) {
+        // Distinct COMPLETE state: blazing lit warm amber lantern + check badge
+        targetCtx.fillStyle = 'rgba(255, 214, 118, 0.5)';
+        targetCtx.beginPath();
+        targetCtx.arc(0, -1, 18 + Math.sin(globalTime * 8) * 1.6, 0, Math.PI * 2);
+        targetCtx.fill();
+      } else if (isSelected) {
+        targetCtx.fillStyle = 'rgba(255, 216, 128, 0.34)';
+        targetCtx.beginPath();
+        targetCtx.arc(0, -1, 17, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
+
+      // Iron lantern stand base & cap
+      targetCtx.fillStyle = '#2d3742';
+      targetCtx.fillRect(-7, 5, 14, 4);
+      targetCtx.fillRect(-8, -9, 16, 3.5);
+      // Lantern glass core (dim unlit idle vs glowing amber selected vs blazing gold complete)
+      targetCtx.fillStyle = isComplete ? '#ffe28a' : isSelected ? '#ffb85c' : '#586d80';
+      targetCtx.strokeStyle = isComplete ? '#fff7d6' : isSelected ? '#ffe5ad' : '#95adc2';
+      targetCtx.lineWidth = 1.6;
+      targetCtx.beginPath();
+      targetCtx.roundRect(-6, -5.5, 12, 11, 2.5);
+      targetCtx.fill();
+      targetCtx.stroke();
+      // Wire handle
+      targetCtx.strokeStyle = '#9bb0c2';
+      targetCtx.lineWidth = 1.4;
+      targetCtx.beginPath();
+      targetCtx.arc(0, -9, 5, Math.PI, Math.PI * 2);
+      targetCtx.stroke();
+
+      if (isComplete) {
+        drawCheckBadge(targetCtx, 11, -11, '#ffd97d');
+      }
+    }
+
+    targetCtx.restore();
+
+    // Show crisp hover/selection state pill when player hovers with pointer (and not duplicating tutorial step pill)
+    const isTutorialTarget =
+      tutorial.active &&
+      ((tutorial.step === 1 && part.id === 'wood_cache') ||
+        (tutorial.step === 2 && part.id === 'hearth') ||
+        (tutorial.step === 3 && part.id === 'supply_crate'));
+
+    if (mode === 'playing' && isSelected && part.selectedBy === 'pointer' && !isTutorialTarget) {
+      drawTagPill(targetCtx, part.x, part.y - (part.kind === 'hearth' ? 48 : 30), `${part.actionLabel} ${part.label}`, '#ffe082');
+    }
+  }
+
+  function drawWoodGlyph(targetCtx, bright = false) {
+    targetCtx.fillStyle = bright ? '#b56024' : '#9e5420';
+    targetCtx.strokeStyle = bright ? '#fff0cf' : '#ffdfb0';
+    targetCtx.lineWidth = bright ? 2 : 1.6;
+    targetCtx.beginPath();
+    targetCtx.roundRect(-13, -2.5, 26, 7.8, 3.8);
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    targetCtx.fillStyle = bright ? '#df7c30' : '#c86f2c';
+    targetCtx.beginPath();
+    targetCtx.roundRect(-10.5, -8.5, 23, 7.8, 3.8);
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    targetCtx.fillStyle = '#ffebb8';
+    targetCtx.beginPath();
+    targetCtx.ellipse(11.5, 1.3, 2.7, 3.4, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(10.5, -4.6, 2.5, 3.2, 0, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    targetCtx.strokeStyle = '#fff3d4';
+    targetCtx.lineWidth = 2;
+    targetCtx.beginPath();
+    targetCtx.moveTo(-2, -9.5);
+    targetCtx.lineTo(-2, 5.5);
+    targetCtx.stroke();
+  }
+
+  function drawCoalGlyph(targetCtx, bob, bright = false) {
+    targetCtx.fillStyle = bright ? '#222a38' : '#181e28';
+    targetCtx.strokeStyle = bright ? '#ffd782' : '#ffbe66';
+    targetCtx.lineWidth = bright ? 2 : 1.6;
+    targetCtx.beginPath();
+    targetCtx.moveTo(-10, 5.5);
+    targetCtx.lineTo(-11.5, -3.5);
+    targetCtx.lineTo(-2.5, -11);
+    targetCtx.lineTo(9, -7.5);
+    targetCtx.lineTo(11.5, 2.8);
+    targetCtx.lineTo(2, 9);
+    targetCtx.closePath();
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    const glow = 0.8 + 0.2 * Math.sin(globalTime * 6 + bob);
+    targetCtx.strokeStyle = `rgba(255, 160, 48, ${glow.toFixed(3)})`;
+    targetCtx.lineWidth = 2.4;
+    targetCtx.beginPath();
+    targetCtx.moveTo(-6, 1.5);
+    targetCtx.lineTo(0, -2.5);
+    targetCtx.lineTo(6, 1.5);
+    targetCtx.moveTo(0, -2.5);
+    targetCtx.lineTo(1, -7);
+    targetCtx.stroke();
+  }
+
+  function drawSupplyGlyph(targetCtx, bright = false) {
+    targetCtx.fillStyle = bright ? '#1a9daa' : '#14828e';
+    targetCtx.strokeStyle = bright ? '#f0fffe' : '#d2fff8';
+    targetCtx.lineWidth = bright ? 2.4 : 2;
+    targetCtx.beginPath();
+    targetCtx.roundRect(-11.5, -10.5, 23, 21, 4);
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    targetCtx.fillStyle = '#ffffff';
+    targetCtx.fillRect(-2.5, -5.8, 5, 11.6);
+    targetCtx.fillRect(-5.8, -2.5, 11.6, 5);
+  }
+
+  function drawCampfire(targetCtx, hearthPart) {
     const ratio = Math.max(0, Math.min(1, fireFuel / 100));
+    const isSelected = hearthPart && hearthPart.state === 'selected';
+    const isComplete = hearthPart && hearthPart.state === 'complete';
+
+    if (isSelected) {
+      drawSelectionFrame(targetCtx, hearthPart);
+    }
 
     targetCtx.save();
     targetCtx.translate(CAMP_X, CAMP_Y);
+
+    if (isComplete) {
+      // Distinct COMPLETE (freshly stoked) radiant gold ring around hearth
+      targetCtx.strokeStyle = 'rgba(255, 224, 128, 0.72)';
+      targetCtx.lineWidth = 2.6;
+      targetCtx.beginPath();
+      targetCtx.arc(0, 0, 38 + Math.sin(globalTime * 6) * 2, 0, Math.PI * 2);
+      targetCtx.stroke();
+    }
 
     targetCtx.fillStyle = 'rgba(7, 11, 17, 0.56)';
     targetCtx.beginPath();
@@ -1397,7 +1972,7 @@
     targetCtx.fill();
 
     if (ratio > 0.02) {
-      const hScale = 0.44 + ratio * 0.82;
+      const hScale = (0.44 + ratio * 0.82) * (isComplete ? 1.12 : isSelected ? 1.05 : 1);
       const sway = Math.sin(globalTime * 11.2) * 3 + wind.dirX * wind.strength * 7;
       const sway2 = Math.cos(globalTime * 14.5) * 2.4 + wind.dirX * wind.strength * 5;
 
@@ -1426,10 +2001,13 @@
       targetCtx.fill();
     }
 
+    if (isComplete) {
+      drawCheckBadge(targetCtx, 25, -24, '#ffd97d');
+    }
+
     targetCtx.restore();
   }
 
-  // Muted low-contrast environmental cover (tent & granite boulders)
   function drawObstacle(targetCtx, ob) {
     targetCtx.save();
     targetCtx.translate(ob.x, ob.y);
@@ -1451,7 +2029,6 @@
       targetCtx.lineTo(48, 7);
       targetCtx.stroke();
 
-      // Desaturated slate-teal rear slope
       targetCtx.fillStyle = '#204454';
       targetCtx.beginPath();
       targetCtx.moveTo(-34, -20);
@@ -1461,7 +2038,6 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Weathered muted ochre-rust front slope (keeps tent calmer than bright wood/fire)
       targetCtx.fillStyle = '#8b573b';
       targetCtx.beginPath();
       targetCtx.moveTo(-36, 0);
@@ -1471,7 +2047,6 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Canvas seam ribs
       targetCtx.strokeStyle = 'rgba(20, 30, 40, 0.28)';
       targetCtx.lineWidth = 1.2;
       targetCtx.beginPath();
@@ -1481,7 +2056,6 @@
       targetCtx.lineTo(8, 20);
       targetCtx.stroke();
 
-      // Sculpted snow pillow along ridge
       targetCtx.fillStyle = '#bfd5e8';
       targetCtx.beginPath();
       targetCtx.roundRect(-32, -6, 64, 9.5, 4.5);
@@ -1494,7 +2068,6 @@
       targetCtx.lineTo(37, 0);
       targetCtx.stroke();
 
-      // Tent doorway + soft distant lantern glow
       targetCtx.fillStyle = '#182633';
       targetCtx.beginPath();
       targetCtx.moveTo(8, 20);
@@ -1503,9 +2076,9 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      targetCtx.fillStyle = 'rgba(255, 204, 112, 0.42)';
+      targetCtx.fillStyle = 'rgba(255, 204, 112, 0.36)';
       targetCtx.beginPath();
-      targetCtx.arc(17.5, 16, 2.8, 0, Math.PI * 2);
+      targetCtx.arc(17.5, 16, 2.5, 0, Math.PI * 2);
       targetCtx.fill();
     } else {
       targetCtx.fillStyle = 'rgba(6, 13, 24, 0.34)';
@@ -1513,7 +2086,6 @@
       targetCtx.ellipse(6, 8, ob.r * 1.04, ob.r * 0.78, 0.15, 0, Math.PI * 2);
       targetCtx.fill();
 
-      // Cool slate granite facets
       targetCtx.fillStyle = '#334658';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.92, ob.r * 0.2);
@@ -1546,8 +2118,7 @@
     targetCtx.restore();
   }
 
-  // High-contrast usable pickups with strong silhouettes, contact shadows, bright rims & halos
-  function drawItem(targetCtx, it) {
+  function drawDynamicItem(targetCtx, it) {
     const pop = Math.min(1, it.age / 0.28);
     const bounce = pop < 1 ? 0.4 + 0.6 * Math.sin(pop * Math.PI * 0.5) * (1 + (1 - pop) * 0.25) : 1;
     const hover = Math.sin(it.bob) * 2.4;
@@ -1556,13 +2127,11 @@
     targetCtx.translate(it.x, it.y);
     targetCtx.scale(bounce, bounce);
 
-    // Crisp dark grounding contact shadow separates pickup immediately from snow
     targetCtx.fillStyle = 'rgba(4, 10, 18, 0.56)';
     targetCtx.beginPath();
     targetCtx.ellipse(0, 10, 14, 6.8, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Vivid luminous aura halo
     const haloColor =
       it.kind === 'supply'
         ? 'rgba(72, 248, 224, 0.34)'
@@ -1578,72 +2147,10 @@
 
     targetCtx.translate(0, hover);
 
-    if (it.kind === 'wood') {
-      // High-contrast warm bundled firewood with crisp light outline
-      targetCtx.fillStyle = '#9e5420';
-      targetCtx.strokeStyle = '#ffdfb0';
-      targetCtx.lineWidth = 1.6;
-      targetCtx.beginPath();
-      targetCtx.roundRect(-13, -2.5, 26, 7.8, 3.8);
-      targetCtx.fill();
-      targetCtx.stroke();
-
-      targetCtx.fillStyle = '#c86f2c';
-      targetCtx.beginPath();
-      targetCtx.roundRect(-10.5, -8.5, 23, 7.8, 3.8);
-      targetCtx.fill();
-      targetCtx.stroke();
-
-      targetCtx.fillStyle = '#ffebb8';
-      targetCtx.beginPath();
-      targetCtx.ellipse(11.5, 1.3, 2.7, 3.4, 0, 0, Math.PI * 2);
-      targetCtx.ellipse(10.5, -4.6, 2.5, 3.2, 0, 0, Math.PI * 2);
-      targetCtx.fill();
-
-      targetCtx.strokeStyle = '#fff3d4';
-      targetCtx.lineWidth = 2;
-      targetCtx.beginPath();
-      targetCtx.moveTo(-2, -9.5);
-      targetCtx.lineTo(-2, 5.5);
-      targetCtx.stroke();
-    } else if (it.kind === 'coal') {
-      targetCtx.fillStyle = '#181e28';
-      targetCtx.strokeStyle = '#ffbe66';
-      targetCtx.lineWidth = 1.6;
-      targetCtx.beginPath();
-      targetCtx.moveTo(-10, 5.5);
-      targetCtx.lineTo(-11.5, -3.5);
-      targetCtx.lineTo(-2.5, -11);
-      targetCtx.lineTo(9, -7.5);
-      targetCtx.lineTo(11.5, 2.8);
-      targetCtx.lineTo(2, 9);
-      targetCtx.closePath();
-      targetCtx.fill();
-      targetCtx.stroke();
-
-      const glow = 0.8 + 0.2 * Math.sin(globalTime * 6 + it.bob);
-      targetCtx.strokeStyle = `rgba(255, 160, 48, ${glow.toFixed(3)})`;
-      targetCtx.lineWidth = 2.4;
-      targetCtx.beginPath();
-      targetCtx.moveTo(-6, 1.5);
-      targetCtx.lineTo(0, -2.5);
-      targetCtx.lineTo(6, 1.5);
-      targetCtx.moveTo(0, -2.5);
-      targetCtx.lineTo(1, -7);
-      targetCtx.stroke();
-    } else if (it.kind === 'supply') {
-      targetCtx.fillStyle = '#14828e';
-      targetCtx.strokeStyle = '#d2fff8';
-      targetCtx.lineWidth = 2;
-      targetCtx.beginPath();
-      targetCtx.roundRect(-11.5, -10.5, 23, 21, 4);
-      targetCtx.fill();
-      targetCtx.stroke();
-
-      targetCtx.fillStyle = '#ffffff';
-      targetCtx.fillRect(-2.5, -5.8, 5, 11.6);
-      targetCtx.fillRect(-5.8, -2.5, 11.6, 5);
-    } else if (it.kind === 'flare') {
+    if (it.kind === 'wood') drawWoodGlyph(targetCtx, false);
+    else if (it.kind === 'coal') drawCoalGlyph(targetCtx, it.bob, false);
+    else if (it.kind === 'supply') drawSupplyGlyph(targetCtx, false);
+    else if (it.kind === 'flare') {
       targetCtx.rotate(-0.45);
       targetCtx.fillStyle = '#ff3b73';
       targetCtx.strokeStyle = '#ffe6ee';
@@ -1662,66 +2169,14 @@
     targetCtx.restore();
   }
 
-  // Short crisp in-world hint pill + pulsing beacon ring (removed immediately after step succeeds)
-  function drawTutorialHint(targetCtx) {
-    if (mode !== 'playing' || !tutorial.active) return;
-
-    let tx = CAMP_X;
-    let ty = CAMP_Y;
-    let label = '';
-    let accent = '#ffd97d';
-    let ringR = 28;
-    let yOffset = 34;
-
-    if (tutorial.step === 1) {
-      const wood = items.find((it) => it.id === tutorial.targetId);
-      if (!wood) return;
-      tx = wood.x;
-      ty = wood.y;
-      label = 'Grab wood';
-      accent = '#ffd97d';
-      ringR = 25;
-      yOffset = 36;
-    } else if (tutorial.step === 2) {
-      tx = CAMP_X;
-      ty = CAMP_Y;
-      label = 'Bring to fire';
-      accent = '#ffbc5e';
-      ringR = 46;
-      yOffset = 52;
-    } else if (tutorial.step === 3) {
-      const crate = items.find((it) => it.id === tutorial.targetId);
-      if (!crate) return;
-      tx = crate.x;
-      ty = crate.y;
-      label = 'Get supply';
-      accent = '#7affef';
-      ringR = 25;
-      yOffset = 36;
-    } else {
-      return;
-    }
-
-    const pulse = Math.sin(globalTime * 5.2);
-    const bob = pulse * 3;
-
+  function drawTagPill(targetCtx, tx, bottomY, label, accent) {
     targetCtx.save();
-    // Pulsing ground target ring
-    targetCtx.strokeStyle = accent;
-    targetCtx.globalAlpha = 0.45 + 0.35 * (0.5 + 0.5 * pulse);
-    targetCtx.lineWidth = 2.4;
-    targetCtx.beginPath();
-    targetCtx.arc(tx, ty, ringR + pulse * 3.5, 0, Math.PI * 2);
-    targetCtx.stroke();
-
-    // Short crisp pill label right above the target
-    targetCtx.globalAlpha = 1;
     targetCtx.font = '800 12px "Segoe UI", system-ui, sans-serif';
     const textW = targetCtx.measureText(label).width;
     const pillW = textW + 20;
     const pillH = 24;
-    const px = tx - pillW * 0.5;
-    const py = ty - yOffset - pillH + bob;
+    const px = Math.max(8, Math.min(WORLD_W - pillW - 8, tx - pillW * 0.5));
+    const py = Math.max(8, bottomY - pillH);
 
     targetCtx.fillStyle = 'rgba(8, 18, 30, 0.92)';
     targetCtx.strokeStyle = accent;
@@ -1731,20 +2186,63 @@
     targetCtx.fill();
     targetCtx.stroke();
 
-    // Small downward arrow tip pointing at object
+    const arrowX = Math.max(px + 10, Math.min(px + pillW - 10, tx));
     targetCtx.fillStyle = accent;
     targetCtx.beginPath();
-    targetCtx.moveTo(tx - 5, py + pillH - 0.5);
-    targetCtx.lineTo(tx + 5, py + pillH - 0.5);
-    targetCtx.lineTo(tx, py + pillH + 6);
+    targetCtx.moveTo(arrowX - 5, py + pillH - 0.5);
+    targetCtx.lineTo(arrowX + 5, py + pillH - 0.5);
+    targetCtx.lineTo(arrowX, py + pillH + 6);
     targetCtx.closePath();
     targetCtx.fill();
 
     targetCtx.fillStyle = '#fff9ee';
     targetCtx.textAlign = 'center';
     targetCtx.textBaseline = 'middle';
-    targetCtx.fillText(label, tx, py + pillH * 0.5 + 0.5);
+    targetCtx.fillText(label, px + pillW * 0.5, py + pillH * 0.5 + 0.5);
     targetCtx.restore();
+  }
+
+  function drawTutorialHint(targetCtx) {
+    if (mode !== 'playing' || !tutorial.active) return;
+
+    let part = null;
+    let label = '';
+    let accent = '#ffd97d';
+    let ringR = 26;
+    let yOffset = 34;
+
+    if (tutorial.step === 1) {
+      part = getPart('wood_cache');
+      label = 'Grab wood';
+      accent = '#ffd97d';
+      ringR = 26;
+      yOffset = 30;
+    } else if (tutorial.step === 2) {
+      part = getPart('hearth');
+      label = 'Bring to fire';
+      accent = '#ffbc5e';
+      ringR = 46;
+      yOffset = 50;
+    } else if (tutorial.step === 3) {
+      part = getPart('supply_crate');
+      label = 'Get supply';
+      accent = '#7affef';
+      ringR = 26;
+      yOffset = 30;
+    }
+    if (!part) return;
+
+    const pulse = Math.sin(globalTime * 5.2);
+    targetCtx.save();
+    targetCtx.strokeStyle = accent;
+    targetCtx.globalAlpha = 0.42 + 0.35 * (0.5 + 0.5 * pulse);
+    targetCtx.lineWidth = 2.4;
+    targetCtx.beginPath();
+    targetCtx.arc(part.x, part.y, ringR + pulse * 3.5, 0, Math.PI * 2);
+    targetCtx.stroke();
+    targetCtx.restore();
+
+    drawTagPill(targetCtx, part.x, part.y - yOffset + pulse * 3, label, accent);
   }
 
   function drawTossedLogs(targetCtx) {
@@ -1815,7 +2313,6 @@
     targetCtx.translate(0, -bob);
     targetCtx.rotate(player.angle);
 
-    // Backpack
     targetCtx.fillStyle = '#6e472d';
     targetCtx.strokeStyle = '#e0b790';
     targetCtx.lineWidth = 1.2;
@@ -1824,7 +2321,6 @@
     targetCtx.fill();
     targetCtx.stroke();
 
-    // Vivid expedition parka for clear contrast against cool slate snow
     targetCtx.fillStyle = '#18a6bf';
     targetCtx.strokeStyle = '#dff8ff';
     targetCtx.lineWidth = 1.4;
@@ -1833,7 +2329,6 @@
     targetCtx.fill();
     targetCtx.stroke();
 
-    // Fur hood trim
     targetCtx.fillStyle = '#fff3df';
     targetCtx.beginPath();
     targetCtx.arc(2.2, 0, 8, 0, Math.PI * 2);
@@ -1885,7 +2380,6 @@
     targetCtx.restore();
   }
 
-  // Cool desaturated perimeter pines frame the scene cleanly without distracting from gameplay
   function drawPine(targetCtx, p) {
     const sway = Math.sin(globalTime * 1.9 + p.phase) * (1 + wind.strength * 4) + wind.strength * 3.5;
     targetCtx.save();
@@ -1996,7 +2490,6 @@
     ctx.save();
     ctx.translate(sx, sy);
 
-    // Background scene layer
     ctx.drawImage(terrainCanvas, 0, 0);
     drawAurora(ctx);
     drawSled(ctx);
@@ -2005,14 +2498,17 @@
     drawFootprints(ctx);
     drawPointerReticle(ctx);
 
-    // Depth-sorted world objects (muted cover vs vivid interactive pickups/player)
     const drawables = [];
-    drawables.push({ y: CAMP_Y, draw: () => drawCampfire(ctx) });
     for (const ob of obstacles) {
       drawables.push({ y: ob.y + ob.r * 0.25, draw: () => drawObstacle(ctx, ob) });
     }
-    for (const it of items) {
-      drawables.push({ y: it.y, draw: () => drawItem(ctx, it) });
+    for (const part of interactiveParts) {
+      // Ensure tent lantern draws cleanly on top of the tent edge
+      const sortY = part.kind === 'lantern' ? part.y + 34 : part.y;
+      drawables.push({ y: sortY, draw: () => drawInteractivePart(ctx, part) });
+    }
+    for (const it of dynamicItems) {
+      drawables.push({ y: it.y, draw: () => drawDynamicItem(ctx, it) });
     }
     drawables.push({ y: player.y + 4, draw: () => drawPlayer(ctx) });
     drawables.sort((a, b) => a.y - b.y);
@@ -2035,7 +2531,6 @@
     ctx.restore();
   }
 
-  // Fit the 960x540 (16:9) logical canvas strictly inside the flexible stage slot
   function resize() {
     const stageStyle = window.getComputedStyle ? window.getComputedStyle(stage) : null;
     const padX = stageStyle
@@ -2129,12 +2624,14 @@
   window.addEventListener('blur', () => {
     keys.clear();
     pointer.active = false;
+    pointer.hovering = false;
   });
 
   canvas.addEventListener('pointerdown', (e) => {
     const wp = screenToWorld(e.clientX, e.clientY);
     pointer.worldX = wp.x;
     pointer.worldY = wp.y;
+    pointer.hovering = true;
     updatePointerReadout(wp.x, wp.y);
     if (mode !== 'playing') return;
     audio.unlock();
@@ -2182,6 +2679,23 @@
     muteIconOn.classList.toggle('hidden', audio.muted);
     muteIconOff.classList.toggle('hidden', !audio.muted);
   });
+
+  // Expose read-only state snapshot getter for inspection/automated verification (no mutation!)
+  window.__ICE_CAMP_PARTS__ = () =>
+    interactiveParts.map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      position: { x: p.x, y: p.y },
+      shape: cloneShape(p.shape),
+      state: p.state,
+      selectedBy: p.selectedBy,
+      resetValue: {
+        x: p.resetValue.x,
+        y: p.resetValue.y,
+        shape: cloneShape(p.resetValue.shape),
+        state: p.resetValue.state,
+      },
+    }));
 
   // Single requestAnimationFrame loop (started exactly once!)
   let rafId = 0;
