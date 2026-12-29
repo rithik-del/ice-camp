@@ -9,7 +9,7 @@
   const PLAY_BOUNDS = {
     minX: 62,
     maxX: WORLD_W - 62,
-    minY: 62,
+    minY: 66,
     maxY: WORLD_H - 62,
   };
   const MAX_FUEL_CARRY = 4;
@@ -122,6 +122,11 @@
       this.tone(160, 420, 0.18, 'triangle', 0.085);
       this.tone(360, 640, 0.14, 'sine', 0.04);
     },
+    tutorialDone() {
+      this.tone(440, 554, 0.14, 'triangle', 0.07);
+      setTimeout(() => this.tone(554, 660, 0.16, 'triangle', 0.07), 90);
+      setTimeout(() => this.tone(660, 880, 0.26, 'sine', 0.075), 185);
+    },
     gustAlert() {
       this.tone(195, 130, 0.34, 'sine', 0.055);
     },
@@ -161,16 +166,25 @@
     };
   }
 
-  // Tactical windbreak layout tuned for the 960x540 playfield
+  // Tactical windbreak layout tuned for the 960x540 playfield (low-contrast slate/muted tones)
   const obstacles = [
     { kind: 'tent', x: 256, y: 196, r: 38, shelter: true, angle: -0.22 },
     { kind: 'rock', x: 708, y: 180, r: 26, shelter: true },
     { kind: 'rock', x: 214, y: 392, r: 24, shelter: true },
     { kind: 'rock', x: 746, y: 380, r: 28, shelter: true },
-    { kind: 'rock', x: 480, y: 102, r: 20, shelter: true },
+    { kind: 'rock', x: 480, y: 108, r: 20, shelter: true },
   ];
 
-  // Perimeter pines framing all four sides of the 960x540 clearing without clipping corners
+  // Decorative camp storytelling props (non-blocking background silhouettes)
+  const sledProp = { x: 184, y: 244, angle: 0.34 };
+  const flagStakes = [
+    { x: 106, y: 112, phase: 0.2 },
+    { x: 854, y: 118, phase: 1.7 },
+    { x: 112, y: 446, phase: 2.9 },
+    { x: 846, y: 442, phase: 4.1 },
+  ];
+
+  // Perimeter pines framing all four sides of the 960x540 clearing (cool desaturated background)
   const pines = [];
   (function buildPines() {
     const rng = createRng(1552026);
@@ -189,7 +203,7 @@
     }
   })();
 
-  // Offscreen snow terrain sized to exact 960x540 logical units
+  // Offscreen original Ice Camp scene canvas (cool muted background layer for strong figure-ground contrast)
   const terrainCanvas = document.createElement('canvas');
   terrainCanvas.width = WORLD_W;
   terrainCanvas.height = WORLD_H;
@@ -198,67 +212,142 @@
     const tctx = terrainCanvas.getContext('2d');
     const rng = createRng(99155);
 
-    const bg = tctx.createRadialGradient(CAMP_X, CAMP_Y, 36, CAMP_X, CAMP_Y, 610);
-    bg.addColorStop(0, '#31506e');
-    bg.addColorStop(0.46, '#203850');
-    bg.addColorStop(0.84, '#132438');
-    bg.addColorStop(1, '#0c1828');
+    // 1. Muted polar dusk snowfield gradient (kept cool & low-contrast so warm/bright pickups pop)
+    const bg = tctx.createRadialGradient(CAMP_X, CAMP_Y, 44, CAMP_X, CAMP_Y, 610);
+    bg.addColorStop(0, '#2a4158');
+    bg.addColorStop(0.45, '#1d3247');
+    bg.addColorStop(0.82, '#122234');
+    bg.addColorStop(1, '#0b1624');
     tctx.fillStyle = bg;
     tctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Wind-carved snow drifts
-    for (let i = 0; i < 20; i++) {
+    // 2. Distant glacial ridge silhouette tucked along top horizon band
+    tctx.save();
+    tctx.fillStyle = 'rgba(13, 27, 42, 0.52)';
+    tctx.beginPath();
+    tctx.moveTo(0, 0);
+    tctx.lineTo(WORLD_W, 0);
+    tctx.lineTo(WORLD_W, 66);
+    tctx.lineTo(845, 42);
+    tctx.lineTo(748, 62);
+    tctx.lineTo(640, 34);
+    tctx.lineTo(525, 58);
+    tctx.lineTo(430, 36);
+    tctx.lineTo(315, 62);
+    tctx.lineTo(205, 38);
+    tctx.lineTo(95, 58);
+    tctx.lineTo(0, 44);
+    tctx.closePath();
+    tctx.fill();
+    tctx.restore();
+
+    // 3. Frozen glacial ice patches (upper-right & lower-left ground storytelling, low contrast)
+    const icePatches = [
+      { x: 758, y: 120, rx: 112, ry: 52, rot: -0.18 },
+      { x: 162, y: 422, rx: 98, ry: 44, rot: 0.22 },
+    ];
+    for (const ip of icePatches) {
+      tctx.save();
+      tctx.translate(ip.x, ip.y);
+      tctx.rotate(ip.rot);
+
+      tctx.fillStyle = 'rgba(72, 114, 146, 0.16)';
+      tctx.beginPath();
+      tctx.ellipse(0, 0, ip.rx, ip.ry, 0, 0, Math.PI * 2);
+      tctx.fill();
+
+      // Subtle glossy ice sheen band
+      tctx.fillStyle = 'rgba(165, 210, 240, 0.08)';
+      tctx.beginPath();
+      tctx.ellipse(-18, -10, ip.rx * 0.56, ip.ry * 0.22, -0.08, 0, Math.PI * 2);
+      tctx.fill();
+
+      // Faint hairline fracture lines inside the ice patch
+      tctx.strokeStyle = 'rgba(190, 224, 245, 0.12)';
+      tctx.lineWidth = 1;
+      tctx.beginPath();
+      tctx.moveTo(-ip.rx * 0.45, -ip.ry * 0.15);
+      tctx.lineTo(-4, 6);
+      tctx.lineTo(ip.rx * 0.38, -ip.ry * 0.2);
+      tctx.moveTo(-4, 6);
+      tctx.lineTo(14, ip.ry * 0.44);
+      tctx.stroke();
+
+      tctx.restore();
+    }
+
+    // 4. Wind-carved sastrugi snow drifts
+    for (let i = 0; i < 22; i++) {
       const dx = rng() * WORLD_W;
       const dy = rng() * WORLD_H;
-      const rx = 70 + rng() * 140;
-      const ry = 18 + rng() * 36;
-      const rot = -0.22 + (rng() - 0.5) * 0.16;
+      const rx = 68 + rng() * 138;
+      const ry = 16 + rng() * 34;
+      const rot = -0.22 + (rng() - 0.5) * 0.14;
 
       tctx.save();
       tctx.translate(dx, dy);
       tctx.rotate(rot);
 
-      tctx.fillStyle = 'rgba(182, 220, 250, 0.055)';
+      tctx.fillStyle = 'rgba(168, 206, 236, 0.045)';
       tctx.beginPath();
       tctx.ellipse(0, -3, rx, ry, 0, 0, Math.PI * 2);
       tctx.fill();
 
-      tctx.fillStyle = 'rgba(7, 17, 29, 0.14)';
+      tctx.fillStyle = 'rgba(7, 15, 26, 0.14)';
       tctx.beginPath();
-      tctx.ellipse(5, 6, rx * 0.92, ry * 0.72, 0, 0, Math.PI * 2);
+      tctx.ellipse(5, 6, rx * 0.9, ry * 0.72, 0, 0, Math.PI * 2);
       tctx.fill();
       tctx.restore();
     }
 
-    // Packed snow clearing around campfire hearth
+    // 5. Soft trodden expedition footpaths linking hearth -> tent -> gathering quadrants
+    const trails = [
+      [CAMP_X - 30, CAMP_Y - 14, 286, 224],
+      [CAMP_X + 26, CAMP_Y + 8, 636, 312],
+      [CAMP_X - 18, CAMP_Y + 24, 336, 366],
+      [CAMP_X + 22, CAMP_Y - 20, 670, 204],
+    ];
+    tctx.save();
+    tctx.strokeStyle = 'rgba(14, 26, 40, 0.28)';
+    tctx.lineWidth = 18;
+    tctx.lineCap = 'round';
+    for (const [x1, y1, x2, y2] of trails) {
+      tctx.beginPath();
+      tctx.moveTo(x1, y1);
+      tctx.quadraticCurveTo((x1 + x2) * 0.5, (y1 + y2) * 0.5 + 10, x2, y2);
+      tctx.stroke();
+    }
+    tctx.restore();
+
+    // 6. Packed snow clearing around campfire hearth
     tctx.save();
     tctx.translate(CAMP_X, CAMP_Y);
-    const pad = tctx.createRadialGradient(0, 0, 22, 0, 0, 108);
-    pad.addColorStop(0, 'rgba(20, 28, 38, 0.54)');
-    pad.addColorStop(0.5, 'rgba(140, 170, 198, 0.12)');
-    pad.addColorStop(1, 'rgba(140, 170, 198, 0)');
+    const pad = tctx.createRadialGradient(0, 0, 20, 0, 0, 108);
+    pad.addColorStop(0, 'rgba(18, 26, 36, 0.56)');
+    pad.addColorStop(0.52, 'rgba(122, 152, 180, 0.1)');
+    pad.addColorStop(1, 'rgba(122, 152, 180, 0)');
     tctx.fillStyle = pad;
     tctx.beginPath();
     tctx.arc(0, 0, 108, 0, Math.PI * 2);
     tctx.fill();
     tctx.restore();
 
-    // Frost sparkle specks
-    for (let i = 0; i < 200; i++) {
+    // 7. Subtle frost sparkle specks across ground
+    for (let i = 0; i < 185; i++) {
       const sx = rng() * WORLD_W;
       const sy = rng() * WORLD_H;
-      const sr = 0.65 + rng() * 1.4;
-      const a = 0.06 + rng() * 0.14;
-      tctx.fillStyle = `rgba(220, 240, 255, ${a.toFixed(3)})`;
+      const sr = 0.65 + rng() * 1.3;
+      const a = 0.045 + rng() * 0.11;
+      tctx.fillStyle = `rgba(215, 236, 255, ${a.toFixed(3)})`;
       tctx.beginPath();
       tctx.arc(sx, sy, sr, 0, Math.PI * 2);
       tctx.fill();
     }
 
-    // Playable perimeter boundary trail inside the pine ring
+    // 8. Muted playable perimeter dashed trail inside the pine ring
     tctx.save();
-    tctx.strokeStyle = 'rgba(165, 208, 240, 0.18)';
-    tctx.lineWidth = 1.8;
+    tctx.strokeStyle = 'rgba(155, 196, 228, 0.14)';
+    tctx.lineWidth = 1.6;
     tctx.setLineDash([7, 10]);
     tctx.beginPath();
     tctx.roundRect(
@@ -271,12 +360,12 @@
     tctx.stroke();
     tctx.restore();
 
-    // Crisp corner survey brackets inside all 4 corners of the 960x540 logical frame
+    // 9. Crisp corner survey brackets marking all 4 corners of the 960x540 playfield
     tctx.save();
     const padC = 14;
-    const arm = 18;
-    tctx.strokeStyle = 'rgba(205, 232, 255, 0.42)';
-    tctx.lineWidth = 2;
+    const arm = 16;
+    tctx.strokeStyle = 'rgba(195, 226, 250, 0.34)';
+    tctx.lineWidth = 1.8;
     tctx.lineCap = 'round';
     const corners = [
       [padC, padC, 1, 1],
@@ -300,15 +389,15 @@
   const snow = [];
   function initSnow() {
     snow.length = 0;
-    for (let i = 0; i < 130; i++) {
-      const depth = i < 60 ? 0 : i < 104 ? 1 : 2;
+    for (let i = 0; i < 126; i++) {
+      const depth = i < 58 ? 0 : i < 102 ? 1 : 2;
       snow.push({
         x: Math.random() * WORLD_W,
         y: Math.random() * WORLD_H,
-        r: depth === 0 ? 1.0 + Math.random() * 0.8 : depth === 1 ? 1.5 + Math.random() * 1.1 : 2.2 + Math.random() * 1.4,
-        vx: 15 + depth * 16 + Math.random() * 12,
-        vy: 26 + depth * 24 + Math.random() * 18,
-        alpha: depth === 0 ? 0.28 : depth === 1 ? 0.48 : 0.68,
+        r: depth === 0 ? 1.0 + Math.random() * 0.8 : depth === 1 ? 1.45 + Math.random() * 1.05 : 2.1 + Math.random() * 1.3,
+        vx: 14 + depth * 15 + Math.random() * 11,
+        vy: 24 + depth * 22 + Math.random() * 16,
+        alpha: depth === 0 ? 0.2 : depth === 1 ? 0.34 : 0.48,
         drift: Math.random() * Math.PI * 2,
         depth,
       });
@@ -324,10 +413,11 @@
     worldY: CAMP_Y,
   };
 
-  // Game state
+  // Game & tutorial state
   let bestScore = loadBestScore();
   let mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
   let elapsed = 0;
+  let stormTime = 0; // Only advances after tutorial finishes so later hazards stay inactive
   let globalTime = 0;
   let score = 0;
   let suppliesCollected = 0;
@@ -337,6 +427,17 @@
   let sheltered = false;
   let shakeTime = 0;
   let shakeAmp = 0;
+
+  // Structured 3-step tutorial challenge (keeps later blizzard hazards inactive until mastered)
+  // Step 1: Grab wood (first interaction hint removed immediately after success)
+  // Step 2: Bring wood to campfire (stoke fire)
+  // Step 3: Collect supply crate (unlocks full storm survival)
+  const tutorial = {
+    active: true,
+    step: 1, // 1: wood | 2: fire | 3: supply | 0: complete
+    targetId: 0,
+  };
+  let nextItemId = 1;
 
   const wind = {
     phase: 'calm', // 'calm' | 'warn' | 'gust'
@@ -436,6 +537,21 @@
     shakeTime = Math.max(shakeTime, duration);
   }
 
+  function createItem(kind, x, y, isTutorial = false) {
+    const it = {
+      id: nextItemId++,
+      kind,
+      x,
+      y,
+      r: kind === 'supply' ? 14 : kind === 'coal' ? 13 : 15,
+      age: isTutorial ? 0.28 : 0,
+      bob: Math.random() * Math.PI * 2,
+      isTutorial,
+    };
+    items.push(it);
+    return it;
+  }
+
   function spawnItem(forcedKind) {
     const roll = Math.random();
     let kind = forcedKind;
@@ -445,14 +561,14 @@
       } else if (roll < 0.67) {
         kind = 'supply';
       } else if (roll < 0.88) {
-        kind = elapsed > 12 ? 'coal' : 'wood';
+        kind = stormTime > 12 ? 'coal' : 'wood';
       } else {
         kind = 'flare';
       }
     }
 
     const marginX = 78;
-    const marginY = 78;
+    const marginY = 82;
     for (let attempt = 0; attempt < 36; attempt++) {
       const x = marginX + Math.random() * (WORLD_W - marginX * 2);
       const y = marginY + Math.random() * (WORLD_H - marginY * 2);
@@ -480,31 +596,46 @@
       }
       if (blocked) continue;
 
-      items.push({
-        kind,
-        x,
-        y,
-        r: kind === 'supply' ? 14 : kind === 'coal' ? 13 : 15,
-        age: 0,
-        bob: Math.random() * Math.PI * 2,
-      });
+      createItem(kind, x, y, false);
       return true;
     }
     return false;
   }
 
-  function seedInitialItems() {
+  // Deterministic tutorial layout so the scene reads cleanly right from the first frame
+  function seedTutorialScene() {
     items = [];
+    const tutWood = createItem('wood', CAMP_X - 176, CAMP_Y + 38, true);
+    tutorial.active = true;
+    tutorial.step = 1;
+    tutorial.targetId = tutWood.id;
+  }
+
+  function finishTutorial() {
+    if (!tutorial.active) return;
+    tutorial.active = false;
+    tutorial.step = 0;
+    tutorial.targetId = 0;
+    stormTime = 0;
+    wind.phase = 'calm';
+    wind.timer = 15; // First blizzard warning arrives 15s after mastering the tutorial
+    score += 100;
+    audio.tutorialDone();
+    burst(player.x, player.y, 18, '#ffd97d', 36, 128, 0.34, 0.72, 3.2);
+    addPopup(CAMP_X, CAMP_Y - 58, 'CAMP READY · +100', '#ffe69e');
+
+    // Populate camp with fresh outer supplies once tutorial concludes
     spawnItem('wood');
     spawnItem('wood');
-    spawnItem('wood');
-    spawnItem('supply');
     spawnItem('coal');
+    spawnItem('supply');
+    spawnTimer = 2.6;
   }
 
   function resetWorld(nextMode) {
     mode = nextMode;
     elapsed = 0;
+    stormTime = 0;
     score = 0;
     suppliesCollected = 0;
     heat = 100;
@@ -522,7 +653,7 @@
     player.y = CAMP_Y + 22;
     player.vx = 0;
     player.vy = 0;
-    player.angle = -0.22;
+    player.angle = Math.PI - 0.16;
     player.stamina = 100;
     player.walkPhase = 0;
     player.stepDist = 0;
@@ -538,7 +669,7 @@
     tossedLogs = [];
     spawnTimer = 2.4;
 
-    seedInitialItems();
+    seedTutorialScene();
     syncOverlays();
     updateHud();
   }
@@ -551,6 +682,7 @@
 
     if (mode !== 'playing') {
       windBadge.classList.add('hidden');
+      windBadge.classList.remove('tutorial', 'active');
     }
   }
 
@@ -579,24 +711,31 @@
     scoreValue.textContent = String(Math.floor(score));
 
     if (mode === 'playing') {
-      if (wind.phase === 'warn') {
+      if (tutorial.active) {
         windBadge.classList.remove('hidden', 'active');
+        windBadge.classList.add('tutorial');
+        if (tutorial.step === 1) windText.textContent = 'TUTORIAL 1/3 · GRAB WOOD';
+        else if (tutorial.step === 2) windText.textContent = 'TUTORIAL 2/3 · STOKE FIRE';
+        else windText.textContent = 'TUTORIAL 3/3 · GET SUPPLY';
+      } else if (wind.phase === 'warn') {
+        windBadge.classList.remove('hidden', 'active', 'tutorial');
         windText.textContent = 'GUST INCOMING';
       } else if (wind.phase === 'gust') {
-        windBadge.classList.remove('hidden');
+        windBadge.classList.remove('hidden', 'tutorial');
         windBadge.classList.add('active');
         windText.textContent = sheltered ? 'SHELTERED' : 'BLIZZARD GUST';
       } else if (shieldTimer > 0) {
-        windBadge.classList.remove('hidden', 'active');
+        windBadge.classList.remove('hidden', 'active', 'tutorial');
         windText.textContent = `FLARE WARMTH ${Math.ceil(shieldTimer)}s`;
       } else {
         windBadge.classList.add('hidden');
+        windBadge.classList.remove('tutorial', 'active');
       }
     }
 
     const coldFactor = Math.max(0, Math.min(1, (48 - heat) / 48));
     const pulse = heat < 25 ? 0.1 + 0.08 * Math.sin(globalTime * 7) : 0;
-    const vignetteOpacity = mode === 'menu' ? 0.08 : Math.min(0.92, coldFactor * 0.82 + pulse);
+    const vignetteOpacity = mode === 'menu' ? 0.06 : Math.min(0.92, coldFactor * 0.82 + pulse);
     coldVignette.style.opacity = vignetteOpacity.toFixed(3);
   }
 
@@ -739,7 +878,7 @@
           vx: wind.dirX * (20 + wind.strength * 90) + (Math.random() - 0.5) * 10,
           vy: -(20 + Math.random() * 16),
           size: 5 + Math.random() * 6 * (0.35 + fireRatio * 0.65),
-          color: fireRatio > 0.05 ? 'rgba(180, 200, 220, 0.2)' : 'rgba(160, 185, 210, 0.11)',
+          color: fireRatio > 0.05 ? 'rgba(180, 200, 220, 0.18)' : 'rgba(160, 185, 210, 0.1)',
           life: 1.15 + Math.random() * 0.75,
           maxLife: 1.9,
           kind: 'smoke',
@@ -788,6 +927,13 @@
         triggerShake(isCoal ? 4 : 2.5, 0.16);
         burst(CAMP_X, CAMP_Y - 4, isCoal ? 20 : 12, isCoal ? '#ffcf6b' : '#ff9938', 40, 140, 0.28, 0.68, 3.2);
         addPopup(CAMP_X, CAMP_Y - 30, wasOut ? 'FIRE RELIT!' : `+${fuelGain} FIRE`, '#ffd97d');
+
+        // Advance tutorial Step 2 -> Step 3 (spawns supply crate cleanly)
+        if (tutorial.active && tutorial.step === 2) {
+          const tutSupply = createItem('supply', CAMP_X + 152, CAMP_Y + 84, true);
+          tutorial.step = 3;
+          tutorial.targetId = tutSupply.id;
+        }
       }
     }
 
@@ -806,28 +952,35 @@
 
     score += dt * (wind.phase === 'gust' ? 9 : 4);
 
-    // Blizzard wind cycle
-    wind.timer -= dt;
-    if (wind.phase === 'calm') {
-      wind.strength += (0 - wind.strength) * Math.min(1, dt * 1.8);
-      if (wind.timer <= 0) {
-        wind.phase = 'warn';
-        wind.timer = 3.5;
-        audio.gustAlert();
-        addPopup(player.x, player.y - 28, 'GUST COMING', '#9de2ff');
-      }
-    } else if (wind.phase === 'warn') {
-      wind.strength += (0.28 - wind.strength) * Math.min(1, dt * 2.2);
-      if (wind.timer <= 0) {
-        wind.phase = 'gust';
-        wind.timer = Math.min(11, 7.2 + elapsed * 0.025);
-        triggerShake(2.8, 0.32);
-      }
-    } else if (wind.phase === 'gust') {
-      wind.strength += (1 - wind.strength) * Math.min(1, dt * 2.4);
-      if (wind.timer <= 0) {
-        wind.phase = 'calm';
-        wind.timer = Math.max(12, 21 - elapsed * 0.045);
+    // Keep blizzard gusts & escalating storm hazards INACTIVE during the structured tutorial
+    if (tutorial.active) {
+      wind.phase = 'calm';
+      wind.strength += (0 - wind.strength) * Math.min(1, dt * 4);
+      sheltered = false;
+    } else {
+      stormTime += dt;
+      wind.timer -= dt;
+      if (wind.phase === 'calm') {
+        wind.strength += (0 - wind.strength) * Math.min(1, dt * 1.8);
+        if (wind.timer <= 0) {
+          wind.phase = 'warn';
+          wind.timer = 3.5;
+          audio.gustAlert();
+          addPopup(player.x, player.y - 28, 'GUST COMING', '#9de2ff');
+        }
+      } else if (wind.phase === 'warn') {
+        wind.strength += (0.28 - wind.strength) * Math.min(1, dt * 2.2);
+        if (wind.timer <= 0) {
+          wind.phase = 'gust';
+          wind.timer = Math.min(11, 7.2 + stormTime * 0.025);
+          triggerShake(2.8, 0.32);
+        }
+      } else if (wind.phase === 'gust') {
+        wind.strength += (1 - wind.strength) * Math.min(1, dt * 2.4);
+        if (wind.timer <= 0) {
+          wind.phase = 'calm';
+          wind.timer = Math.max(12, 21 - stormTime * 0.045);
+        }
       }
     }
 
@@ -931,11 +1084,15 @@
       }
     }
 
-    sheltered = wind.phase === 'gust' && isPlayerSheltered();
+    sheltered = !tutorial.active && wind.phase === 'gust' && isPlayerSheltered();
 
-    const burnRate = (2.1 + Math.min(1.6, elapsed * 0.014)) * (wind.phase === 'gust' ? 1.4 : 1.0);
-    fireFuel = Math.max(0, fireFuel - burnRate * dt);
+    // Campfire fuel burn (holds a safe floor during tutorial so the hearth can't extinguish early)
+    const burnRate = tutorial.active
+      ? 1.4
+      : (2.1 + Math.min(1.6, stormTime * 0.014)) * (wind.phase === 'gust' ? 1.4 : 1.0);
+    fireFuel = Math.max(tutorial.active ? 55 : 0, fireFuel - burnRate * dt);
 
+    // Body heat (still chills outside warmth ring during tutorial to teach heat, with a safe floor)
     const warmRadius = getWarmRadius();
     const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
     if (warmRadius > 0 && distToFire <= warmRadius) {
@@ -945,17 +1102,20 @@
       heat = Math.min(100, heat + gain * dt);
       player.shiver = Math.max(0, player.shiver - dt * 3);
     } else {
-      let chill = 4.9 + Math.min(3.8, elapsed * 0.025);
-      if (fireFuel <= 0.4) chill += 2.6;
-      if (wind.phase === 'gust') chill *= sheltered ? 1.05 : 1.72;
-      else if (wind.phase === 'warn') chill *= 1.15;
+      let chill = tutorial.active ? 3.2 : 4.9 + Math.min(3.8, stormTime * 0.025);
+      if (!tutorial.active) {
+        if (fireFuel <= 0.4) chill += 2.6;
+        if (wind.phase === 'gust') chill *= sheltered ? 1.05 : 1.72;
+        else if (wind.phase === 'warn') chill *= 1.15;
+      }
       if (shieldTimer > 0) chill *= 0.28;
 
-      heat = Math.max(0, heat - chill * dt);
+      const minHeat = tutorial.active ? 28 : 0;
+      heat = Math.max(minHeat, heat - chill * dt);
       player.shiver = Math.max(0, Math.min(1, (48 - heat) / 48));
     }
 
-    if (heat < 24 && heat > 0) audio.lowHeatPulse(elapsed);
+    if (!tutorial.active && heat < 24 && heat > 0) audio.lowHeatPulse(elapsed);
 
     player.breathTimer -= dt;
     if (player.breathTimer <= 0) {
@@ -1005,18 +1165,28 @@
         player.carrying.push(it.kind);
         score += it.kind === 'coal' ? 20 : 10;
         audio.pickup(it.kind);
-        burst(it.x, it.y, 7, it.kind === 'coal' ? '#ffb357' : '#d89b60', 26, 76, 0.24, 0.46, 2.5);
+        burst(it.x, it.y, 8, it.kind === 'coal' ? '#ffb357' : '#f2b874', 28, 82, 0.24, 0.46, 2.7);
         addPopup(it.x, it.y - 12, it.kind === 'coal' ? '+COAL' : '+WOOD', '#ffe0b3');
         items.splice(i, 1);
+
+        // Immediately clear first-interaction hint on success and advance to Step 2 (stoke fire)
+        if (tutorial.active && tutorial.step === 1 && it.kind === 'wood') {
+          tutorial.step = 2;
+          tutorial.targetId = 0;
+        }
       } else if (it.kind === 'supply') {
         suppliesCollected += 1;
         heat = Math.min(100, heat + 14);
         player.stamina = 100;
         score += 75;
         audio.pickup('supply');
-        burst(it.x, it.y, 11, '#62f0df', 30, 100, 0.28, 0.52, 2.8);
+        burst(it.x, it.y, 12, '#62f0df', 30, 102, 0.28, 0.54, 2.9);
         addPopup(it.x, it.y - 12, '+14 HEAT · +75', '#8afff0');
         items.splice(i, 1);
+
+        if (tutorial.active && tutorial.step === 3) {
+          finishTutorial();
+        }
       } else if (it.kind === 'flare') {
         heat = Math.min(100, heat + 24);
         shieldTimer = Math.max(shieldTimer, 5.5);
@@ -1028,12 +1198,15 @@
       }
     }
 
-    spawnTimer -= dt;
-    if (spawnTimer <= 0 && items.length < 7) {
-      spawnItem();
-      const fuelOnMap = items.filter((it) => it.kind === 'wood' || it.kind === 'coal').length;
-      if (fuelOnMap < 2) spawnItem('wood');
-      spawnTimer = Math.max(1.8, 3.2 - elapsed * 0.01);
+    // Normal supply spawning stays paused until tutorial is mastered
+    if (!tutorial.active) {
+      spawnTimer -= dt;
+      if (spawnTimer <= 0 && items.length < 7) {
+        spawnItem();
+        const fuelOnMap = items.filter((it) => it.kind === 'wood' || it.kind === 'coal').length;
+        if (fuelOnMap < 2) spawnItem('wood');
+        spawnTimer = Math.max(1.8, 3.2 - stormTime * 0.01);
+      }
     }
 
     if (heat <= 0) {
@@ -1048,7 +1221,96 @@
     updateHud();
   }
 
-  // Drawing helpers (in exact 960x540 logical units)
+  // Soft aurora shimmer along the upper horizon band (cool low-contrast atmosphere)
+  function drawAurora(targetCtx) {
+    targetCtx.save();
+    for (let b = 0; b < 2; b++) {
+      const baseY = 26 + b * 18;
+      const grad = targetCtx.createLinearGradient(0, baseY - 18, 0, baseY + 34);
+      if (b === 0) {
+        grad.addColorStop(0, 'rgba(92, 198, 178, 0)');
+        grad.addColorStop(0.5, 'rgba(92, 198, 178, 0.085)');
+        grad.addColorStop(1, 'rgba(92, 198, 178, 0)');
+      } else {
+        grad.addColorStop(0, 'rgba(116, 178, 224, 0)');
+        grad.addColorStop(0.5, 'rgba(116, 178, 224, 0.065)');
+        grad.addColorStop(1, 'rgba(116, 178, 224, 0)');
+      }
+      targetCtx.fillStyle = grad;
+      targetCtx.beginPath();
+      targetCtx.moveTo(0, baseY + 26);
+      for (let x = 0; x <= WORLD_W; x += 48) {
+        const wave = Math.sin(x * 0.0085 + globalTime * 0.35 + b * 2.1) * 11;
+        targetCtx.lineTo(x, baseY + wave);
+      }
+      targetCtx.lineTo(WORLD_W, baseY + 32);
+      targetCtx.lineTo(0, baseY + 32);
+      targetCtx.closePath();
+      targetCtx.fill();
+    }
+    targetCtx.restore();
+  }
+
+  // Background camp props (low contrast so usable objects stand out)
+  function drawSled(targetCtx) {
+    targetCtx.save();
+    targetCtx.translate(sledProp.x, sledProp.y);
+    targetCtx.rotate(sledProp.angle);
+
+    targetCtx.fillStyle = 'rgba(6, 13, 24, 0.34)';
+    targetCtx.beginPath();
+    targetCtx.ellipse(2, 6, 24, 12, 0, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    // Wooden runners
+    targetCtx.strokeStyle = '#384654';
+    targetCtx.lineWidth = 3;
+    targetCtx.lineCap = 'round';
+    targetCtx.beginPath();
+    targetCtx.moveTo(-20, -7);
+    targetCtx.lineTo(22, -7);
+    targetCtx.moveTo(-20, 7);
+    targetCtx.lineTo(22, 7);
+    targetCtx.stroke();
+
+    // Sled deck planks (muted desaturated wood)
+    targetCtx.fillStyle = '#4f4842';
+    targetCtx.beginPath();
+    targetCtx.roundRect(-16, -6, 30, 12, 2);
+    targetCtx.fill();
+
+    // Dusting of snow on rear of sled
+    targetCtx.fillStyle = 'rgba(182, 212, 236, 0.45)';
+    targetCtx.beginPath();
+    targetCtx.ellipse(-8, -1, 9, 4.5, 0, 0, Math.PI * 2);
+    targetCtx.fill();
+
+    targetCtx.restore();
+  }
+
+  function drawFlagStakes(targetCtx) {
+    for (const fs of flagStakes) {
+      const flutter = Math.sin(globalTime * (3.2 + wind.strength * 8) + fs.phase) * (1.8 + wind.strength * 4);
+      targetCtx.save();
+      targetCtx.translate(fs.x, fs.y);
+      targetCtx.strokeStyle = 'rgba(120, 146, 170, 0.55)';
+      targetCtx.lineWidth = 2;
+      targetCtx.beginPath();
+      targetCtx.moveTo(0, 4);
+      targetCtx.lineTo(0, -14);
+      targetCtx.stroke();
+
+      targetCtx.fillStyle = 'rgba(168, 92, 72, 0.55)';
+      targetCtx.beginPath();
+      targetCtx.moveTo(0, -14);
+      targetCtx.lineTo(10 + wind.strength * 6, -11 + flutter * 0.4);
+      targetCtx.lineTo(0, -8);
+      targetCtx.closePath();
+      targetCtx.fill();
+      targetCtx.restore();
+    }
+  }
+
   function drawWarmthGlow(targetCtx) {
     const r = getWarmRadius();
     if (r <= 1) return;
@@ -1058,16 +1320,16 @@
 
     targetCtx.save();
     const grad = targetCtx.createRadialGradient(CAMP_X, CAMP_Y, 8, CAMP_X, CAMP_Y, gr);
-    grad.addColorStop(0, 'rgba(255, 178, 72, 0.38)');
-    grad.addColorStop(0.38, 'rgba(255, 128, 42, 0.2)');
-    grad.addColorStop(0.75, 'rgba(255, 105, 36, 0.08)');
-    grad.addColorStop(1, 'rgba(255, 105, 36, 0)');
+    grad.addColorStop(0, 'rgba(255, 184, 78, 0.42)');
+    grad.addColorStop(0.36, 'rgba(255, 132, 44, 0.22)');
+    grad.addColorStop(0.75, 'rgba(255, 108, 36, 0.08)');
+    grad.addColorStop(1, 'rgba(255, 108, 36, 0)');
     targetCtx.fillStyle = grad;
     targetCtx.beginPath();
     targetCtx.arc(CAMP_X, CAMP_Y, gr, 0, Math.PI * 2);
     targetCtx.fill();
 
-    targetCtx.strokeStyle = 'rgba(255, 200, 118, 0.36)';
+    targetCtx.strokeStyle = 'rgba(255, 208, 128, 0.4)';
     targetCtx.lineWidth = 1.8;
     targetCtx.setLineDash([6, 8]);
     targetCtx.lineDashOffset = -globalTime * 12;
@@ -1079,11 +1341,11 @@
 
   function drawFootprints(targetCtx) {
     for (const fp of footprints) {
-      const a = (fp.life / fp.maxLife) * 0.32;
+      const a = (fp.life / fp.maxLife) * 0.28;
       targetCtx.save();
       targetCtx.translate(fp.x, fp.y);
       targetCtx.rotate(fp.angle);
-      targetCtx.fillStyle = `rgba(12, 26, 44, ${a.toFixed(3)})`;
+      targetCtx.fillStyle = `rgba(10, 22, 38, ${a.toFixed(3)})`;
       targetCtx.beginPath();
       targetCtx.ellipse(0, 0, 3.8, 2, 0, 0, Math.PI * 2);
       targetCtx.fill();
@@ -1097,7 +1359,7 @@
     targetCtx.save();
     targetCtx.translate(CAMP_X, CAMP_Y);
 
-    targetCtx.fillStyle = 'rgba(8, 12, 18, 0.52)';
+    targetCtx.fillStyle = 'rgba(7, 11, 17, 0.56)';
     targetCtx.beginPath();
     targetCtx.ellipse(0, 3, 29, 25, 0, 0, Math.PI * 2);
     targetCtx.fill();
@@ -1106,19 +1368,19 @@
       targetCtx.save();
       targetCtx.translate(st.x, st.y);
       targetCtx.rotate(st.rot);
-      const tone = Math.round(92 * st.shade);
-      targetCtx.fillStyle = `rgb(${tone}, ${tone + 8}, ${tone + 20})`;
+      const tone = Math.round(96 * st.shade);
+      targetCtx.fillStyle = `rgb(${tone}, ${tone + 8}, ${tone + 18})`;
       targetCtx.beginPath();
       targetCtx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI * 2);
       targetCtx.fill();
-      targetCtx.fillStyle = ratio > 0.1 ? 'rgba(255, 198, 128, 0.25)' : 'rgba(200, 224, 245, 0.28)';
+      targetCtx.fillStyle = ratio > 0.1 ? 'rgba(255, 206, 134, 0.36)' : 'rgba(200, 224, 245, 0.28)';
       targetCtx.beginPath();
       targetCtx.ellipse(-1, -1, st.rx * 0.65, st.ry * 0.45, 0, 0, Math.PI * 2);
       targetCtx.fill();
       targetCtx.restore();
     }
 
-    targetCtx.strokeStyle = '#4e2f1d';
+    targetCtx.strokeStyle = '#5c341d';
     targetCtx.lineWidth = 6;
     targetCtx.lineCap = 'round';
     targetCtx.beginPath();
@@ -1128,21 +1390,21 @@
     targetCtx.lineTo(14, 7);
     targetCtx.stroke();
 
-    const emberAlpha = 0.26 + ratio * 0.68 + Math.sin(globalTime * 6) * 0.06;
+    const emberAlpha = 0.28 + ratio * 0.68 + Math.sin(globalTime * 6) * 0.06;
     targetCtx.fillStyle = `rgba(255, 92, 32, ${Math.min(1, emberAlpha).toFixed(3)})`;
     targetCtx.beginPath();
     targetCtx.ellipse(0, 1, 11, 7.5, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
     if (ratio > 0.02) {
-      const hScale = 0.42 + ratio * 0.8;
+      const hScale = 0.44 + ratio * 0.82;
       const sway = Math.sin(globalTime * 11.2) * 3 + wind.dirX * wind.strength * 7;
       const sway2 = Math.cos(globalTime * 14.5) * 2.4 + wind.dirX * wind.strength * 5;
 
       targetCtx.fillStyle = '#ff632b';
       targetCtx.beginPath();
       targetCtx.moveTo(-12 * hScale, 2);
-      targetCtx.quadraticCurveTo(-13 * hScale, -16 * hScale, sway, -33 * hScale);
+      targetCtx.quadraticCurveTo(-13 * hScale, -16 * hScale, sway, -34 * hScale);
       targetCtx.quadraticCurveTo(13 * hScale, -16 * hScale, 12 * hScale, 2);
       targetCtx.closePath();
       targetCtx.fill();
@@ -1155,7 +1417,7 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      targetCtx.fillStyle = '#fff0a6';
+      targetCtx.fillStyle = '#fff3b8';
       targetCtx.beginPath();
       targetCtx.moveTo(-4.8 * hScale, 1.5);
       targetCtx.quadraticCurveTo(-4.2 * hScale, -7 * hScale, sway * 0.35, -14 * hScale);
@@ -1167,20 +1429,21 @@
     targetCtx.restore();
   }
 
+  // Muted low-contrast environmental cover (tent & granite boulders)
   function drawObstacle(targetCtx, ob) {
     targetCtx.save();
     targetCtx.translate(ob.x, ob.y);
 
     if (ob.kind === 'tent') {
-      targetCtx.fillStyle = 'rgba(7, 15, 27, 0.38)';
+      targetCtx.fillStyle = 'rgba(6, 13, 24, 0.36)';
       targetCtx.beginPath();
       targetCtx.ellipse(7, 10, 42, 24, ob.angle || 0, 0, Math.PI * 2);
       targetCtx.fill();
 
       targetCtx.rotate(ob.angle || 0);
 
-      targetCtx.strokeStyle = 'rgba(220, 238, 255, 0.25)';
-      targetCtx.lineWidth = 1.4;
+      targetCtx.strokeStyle = 'rgba(195, 220, 242, 0.22)';
+      targetCtx.lineWidth = 1.3;
       targetCtx.beginPath();
       targetCtx.moveTo(-34, 0);
       targetCtx.lineTo(-48, -7);
@@ -1188,7 +1451,8 @@
       targetCtx.lineTo(48, 7);
       targetCtx.stroke();
 
-      targetCtx.fillStyle = '#1b5d6c';
+      // Desaturated slate-teal rear slope
+      targetCtx.fillStyle = '#204454';
       targetCtx.beginPath();
       targetCtx.moveTo(-34, -20);
       targetCtx.lineTo(34, -20);
@@ -1197,7 +1461,8 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      targetCtx.fillStyle = '#e07a3c';
+      // Weathered muted ochre-rust front slope (keeps tent calmer than bright wood/fire)
+      targetCtx.fillStyle = '#8b573b';
       targetCtx.beginPath();
       targetCtx.moveTo(-36, 0);
       targetCtx.lineTo(36, 0);
@@ -1206,19 +1471,31 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      targetCtx.fillStyle = '#e3f1fc';
+      // Canvas seam ribs
+      targetCtx.strokeStyle = 'rgba(20, 30, 40, 0.28)';
+      targetCtx.lineWidth = 1.2;
+      targetCtx.beginPath();
+      targetCtx.moveTo(-14, 0);
+      targetCtx.lineTo(-12, 20);
+      targetCtx.moveTo(10, 0);
+      targetCtx.lineTo(8, 20);
+      targetCtx.stroke();
+
+      // Sculpted snow pillow along ridge
+      targetCtx.fillStyle = '#bfd5e8';
       targetCtx.beginPath();
       targetCtx.roundRect(-32, -6, 64, 9.5, 4.5);
       targetCtx.fill();
 
-      targetCtx.strokeStyle = '#6b472b';
-      targetCtx.lineWidth = 2.6;
+      targetCtx.strokeStyle = '#4e3b2e';
+      targetCtx.lineWidth = 2.4;
       targetCtx.beginPath();
       targetCtx.moveTo(-37, 0);
       targetCtx.lineTo(37, 0);
       targetCtx.stroke();
 
-      targetCtx.fillStyle = '#203242';
+      // Tent doorway + soft distant lantern glow
+      targetCtx.fillStyle = '#182633';
       targetCtx.beginPath();
       targetCtx.moveTo(8, 20);
       targetCtx.lineTo(18, 5);
@@ -1226,17 +1503,18 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      targetCtx.fillStyle = 'rgba(255, 204, 112, 0.58)';
+      targetCtx.fillStyle = 'rgba(255, 204, 112, 0.42)';
       targetCtx.beginPath();
-      targetCtx.arc(17.5, 16, 3, 0, Math.PI * 2);
+      targetCtx.arc(17.5, 16, 2.8, 0, Math.PI * 2);
       targetCtx.fill();
     } else {
-      targetCtx.fillStyle = 'rgba(6, 14, 24, 0.36)';
+      targetCtx.fillStyle = 'rgba(6, 13, 24, 0.34)';
       targetCtx.beginPath();
       targetCtx.ellipse(6, 8, ob.r * 1.04, ob.r * 0.78, 0.15, 0, Math.PI * 2);
       targetCtx.fill();
 
-      targetCtx.fillStyle = '#405368';
+      // Cool slate granite facets
+      targetCtx.fillStyle = '#334658';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.92, ob.r * 0.2);
       targetCtx.lineTo(-ob.r * 0.58, -ob.r * 0.62);
@@ -1247,7 +1525,7 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      targetCtx.fillStyle = '#2b3a4b';
+      targetCtx.fillStyle = '#233140';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.32, ob.r * 0.76);
       targetCtx.lineTo(ob.r * 0.72, ob.r * 0.62);
@@ -1256,7 +1534,7 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      targetCtx.fillStyle = '#dcedfa';
+      targetCtx.fillStyle = '#a8c2d8';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.62, -ob.r * 0.5);
       targetCtx.quadraticCurveTo(-ob.r * 0.1, -ob.r * 0.92, ob.r * 0.52, -ob.r * 0.56);
@@ -1268,70 +1546,84 @@
     targetCtx.restore();
   }
 
+  // High-contrast usable pickups with strong silhouettes, contact shadows, bright rims & halos
   function drawItem(targetCtx, it) {
     const pop = Math.min(1, it.age / 0.28);
     const bounce = pop < 1 ? 0.4 + 0.6 * Math.sin(pop * Math.PI * 0.5) * (1 + (1 - pop) * 0.25) : 1;
-    const hover = Math.sin(it.bob) * 2.2;
+    const hover = Math.sin(it.bob) * 2.4;
 
     targetCtx.save();
     targetCtx.translate(it.x, it.y);
     targetCtx.scale(bounce, bounce);
 
-    targetCtx.fillStyle = 'rgba(5, 14, 24, 0.34)';
+    // Crisp dark grounding contact shadow separates pickup immediately from snow
+    targetCtx.fillStyle = 'rgba(4, 10, 18, 0.56)';
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 9, 12, 6, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 10, 14, 6.8, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
+    // Vivid luminous aura halo
     const haloColor =
       it.kind === 'supply'
-        ? 'rgba(70, 217, 200, 0.22)'
+        ? 'rgba(72, 248, 224, 0.34)'
         : it.kind === 'coal'
-          ? 'rgba(255, 148, 52, 0.24)'
+          ? 'rgba(255, 152, 48, 0.36)'
           : it.kind === 'flare'
-            ? 'rgba(255, 112, 152, 0.28)'
-            : 'rgba(240, 182, 112, 0.18)';
+            ? 'rgba(255, 104, 156, 0.38)'
+            : 'rgba(255, 198, 102, 0.32)';
     targetCtx.fillStyle = haloColor;
     targetCtx.beginPath();
-    targetCtx.arc(0, hover, 17 + Math.sin(it.bob) * 1.8, 0, Math.PI * 2);
+    targetCtx.arc(0, hover, 20 + Math.sin(it.bob) * 2, 0, Math.PI * 2);
     targetCtx.fill();
 
     targetCtx.translate(0, hover);
 
     if (it.kind === 'wood') {
-      targetCtx.fillStyle = '#7e4823';
+      // High-contrast warm bundled firewood with crisp light outline
+      targetCtx.fillStyle = '#9e5420';
+      targetCtx.strokeStyle = '#ffdfb0';
+      targetCtx.lineWidth = 1.6;
       targetCtx.beginPath();
-      targetCtx.roundRect(-12, -2.5, 24, 7, 3.5);
+      targetCtx.roundRect(-13, -2.5, 26, 7.8, 3.8);
       targetCtx.fill();
-      targetCtx.fillStyle = '#a05d2f';
-      targetCtx.beginPath();
-      targetCtx.roundRect(-9.5, -7.5, 21, 7, 3.5);
-      targetCtx.fill();
-      targetCtx.fillStyle = '#e6bd8a';
-      targetCtx.beginPath();
-      targetCtx.ellipse(10.5, 1, 2.4, 3.2, 0, 0, Math.PI * 2);
-      targetCtx.ellipse(9.5, -4, 2.2, 3, 0, 0, Math.PI * 2);
-      targetCtx.fill();
-      targetCtx.strokeStyle = '#d7c097';
-      targetCtx.lineWidth = 1.8;
-      targetCtx.beginPath();
-      targetCtx.moveTo(-2, -8.5);
-      targetCtx.lineTo(-2, 5);
       targetCtx.stroke();
-    } else if (it.kind === 'coal') {
-      targetCtx.fillStyle = '#202631';
+
+      targetCtx.fillStyle = '#c86f2c';
       targetCtx.beginPath();
-      targetCtx.moveTo(-9.5, 5);
-      targetCtx.lineTo(-11, -3.5);
-      targetCtx.lineTo(-2.5, -10.5);
-      targetCtx.lineTo(8.5, -7);
-      targetCtx.lineTo(11, 2.5);
-      targetCtx.lineTo(2, 8.5);
-      targetCtx.closePath();
+      targetCtx.roundRect(-10.5, -8.5, 23, 7.8, 3.8);
+      targetCtx.fill();
+      targetCtx.stroke();
+
+      targetCtx.fillStyle = '#ffebb8';
+      targetCtx.beginPath();
+      targetCtx.ellipse(11.5, 1.3, 2.7, 3.4, 0, 0, Math.PI * 2);
+      targetCtx.ellipse(10.5, -4.6, 2.5, 3.2, 0, 0, Math.PI * 2);
       targetCtx.fill();
 
-      const glow = 0.72 + 0.25 * Math.sin(globalTime * 6 + it.bob);
-      targetCtx.strokeStyle = `rgba(255, 148, 42, ${glow.toFixed(3)})`;
-      targetCtx.lineWidth = 2.1;
+      targetCtx.strokeStyle = '#fff3d4';
+      targetCtx.lineWidth = 2;
+      targetCtx.beginPath();
+      targetCtx.moveTo(-2, -9.5);
+      targetCtx.lineTo(-2, 5.5);
+      targetCtx.stroke();
+    } else if (it.kind === 'coal') {
+      targetCtx.fillStyle = '#181e28';
+      targetCtx.strokeStyle = '#ffbe66';
+      targetCtx.lineWidth = 1.6;
+      targetCtx.beginPath();
+      targetCtx.moveTo(-10, 5.5);
+      targetCtx.lineTo(-11.5, -3.5);
+      targetCtx.lineTo(-2.5, -11);
+      targetCtx.lineTo(9, -7.5);
+      targetCtx.lineTo(11.5, 2.8);
+      targetCtx.lineTo(2, 9);
+      targetCtx.closePath();
+      targetCtx.fill();
+      targetCtx.stroke();
+
+      const glow = 0.8 + 0.2 * Math.sin(globalTime * 6 + it.bob);
+      targetCtx.strokeStyle = `rgba(255, 160, 48, ${glow.toFixed(3)})`;
+      targetCtx.lineWidth = 2.4;
       targetCtx.beginPath();
       targetCtx.moveTo(-6, 1.5);
       targetCtx.lineTo(0, -2.5);
@@ -1340,29 +1632,118 @@
       targetCtx.lineTo(1, -7);
       targetCtx.stroke();
     } else if (it.kind === 'supply') {
-      targetCtx.fillStyle = '#185e6a';
-      targetCtx.strokeStyle = '#9efbf0';
-      targetCtx.lineWidth = 1.5;
+      targetCtx.fillStyle = '#14828e';
+      targetCtx.strokeStyle = '#d2fff8';
+      targetCtx.lineWidth = 2;
       targetCtx.beginPath();
-      targetCtx.roundRect(-10.5, -9.5, 21, 19, 3.5);
+      targetCtx.roundRect(-11.5, -10.5, 23, 21, 4);
       targetCtx.fill();
       targetCtx.stroke();
 
-      targetCtx.fillStyle = '#e7fffa';
-      targetCtx.fillRect(-2.2, -5.2, 4.4, 10.4);
-      targetCtx.fillRect(-5.2, -2.2, 10.4, 4.4);
+      targetCtx.fillStyle = '#ffffff';
+      targetCtx.fillRect(-2.5, -5.8, 5, 11.6);
+      targetCtx.fillRect(-5.8, -2.5, 11.6, 5);
     } else if (it.kind === 'flare') {
       targetCtx.rotate(-0.45);
-      targetCtx.fillStyle = '#d9416c';
+      targetCtx.fillStyle = '#ff3b73';
+      targetCtx.strokeStyle = '#ffe6ee';
+      targetCtx.lineWidth = 1.6;
       targetCtx.beginPath();
-      targetCtx.roundRect(-11, -4.5, 19, 9, 3.5);
+      targetCtx.roundRect(-11.5, -4.8, 20, 9.6, 3.8);
       targetCtx.fill();
-      targetCtx.fillStyle = '#ffd97d';
+      targetCtx.stroke();
+
+      targetCtx.fillStyle = '#fff0a6';
       targetCtx.beginPath();
-      targetCtx.arc(8.5, 0, 4.8 + Math.sin(globalTime * 12) * 1.2, 0, Math.PI * 2);
+      targetCtx.arc(9, 0, 5.2 + Math.sin(globalTime * 12) * 1.2, 0, Math.PI * 2);
       targetCtx.fill();
     }
 
+    targetCtx.restore();
+  }
+
+  // Short crisp in-world hint pill + pulsing beacon ring (removed immediately after step succeeds)
+  function drawTutorialHint(targetCtx) {
+    if (mode !== 'playing' || !tutorial.active) return;
+
+    let tx = CAMP_X;
+    let ty = CAMP_Y;
+    let label = '';
+    let accent = '#ffd97d';
+    let ringR = 28;
+    let yOffset = 34;
+
+    if (tutorial.step === 1) {
+      const wood = items.find((it) => it.id === tutorial.targetId);
+      if (!wood) return;
+      tx = wood.x;
+      ty = wood.y;
+      label = 'Grab wood';
+      accent = '#ffd97d';
+      ringR = 25;
+      yOffset = 36;
+    } else if (tutorial.step === 2) {
+      tx = CAMP_X;
+      ty = CAMP_Y;
+      label = 'Bring to fire';
+      accent = '#ffbc5e';
+      ringR = 46;
+      yOffset = 52;
+    } else if (tutorial.step === 3) {
+      const crate = items.find((it) => it.id === tutorial.targetId);
+      if (!crate) return;
+      tx = crate.x;
+      ty = crate.y;
+      label = 'Get supply';
+      accent = '#7affef';
+      ringR = 25;
+      yOffset = 36;
+    } else {
+      return;
+    }
+
+    const pulse = Math.sin(globalTime * 5.2);
+    const bob = pulse * 3;
+
+    targetCtx.save();
+    // Pulsing ground target ring
+    targetCtx.strokeStyle = accent;
+    targetCtx.globalAlpha = 0.45 + 0.35 * (0.5 + 0.5 * pulse);
+    targetCtx.lineWidth = 2.4;
+    targetCtx.beginPath();
+    targetCtx.arc(tx, ty, ringR + pulse * 3.5, 0, Math.PI * 2);
+    targetCtx.stroke();
+
+    // Short crisp pill label right above the target
+    targetCtx.globalAlpha = 1;
+    targetCtx.font = '800 12px "Segoe UI", system-ui, sans-serif';
+    const textW = targetCtx.measureText(label).width;
+    const pillW = textW + 20;
+    const pillH = 24;
+    const px = tx - pillW * 0.5;
+    const py = ty - yOffset - pillH + bob;
+
+    targetCtx.fillStyle = 'rgba(8, 18, 30, 0.92)';
+    targetCtx.strokeStyle = accent;
+    targetCtx.lineWidth = 1.6;
+    targetCtx.beginPath();
+    targetCtx.roundRect(px, py, pillW, pillH, 999);
+    targetCtx.fill();
+    targetCtx.stroke();
+
+    // Small downward arrow tip pointing at object
+    targetCtx.fillStyle = accent;
+    targetCtx.beginPath();
+    targetCtx.moveTo(tx - 5, py + pillH - 0.5);
+    targetCtx.lineTo(tx + 5, py + pillH - 0.5);
+    targetCtx.lineTo(tx, py + pillH + 6);
+    targetCtx.closePath();
+    targetCtx.fill();
+
+    targetCtx.fillStyle = '#fff9ee';
+    targetCtx.textAlign = 'center';
+    targetCtx.textBaseline = 'middle';
+    targetCtx.fillText(label, tx, py + pillH * 0.5 + 0.5);
     targetCtx.restore();
   }
 
@@ -1374,16 +1755,13 @@
       targetCtx.save();
       targetCtx.translate(x, y);
       targetCtx.rotate(p * Math.PI * 3);
-      targetCtx.fillStyle = tl.kind === 'coal' ? '#2c3440' : '#9c5b2e';
+      targetCtx.fillStyle = tl.kind === 'coal' ? '#2c3440' : '#c86f2c';
+      targetCtx.strokeStyle = tl.kind === 'coal' ? '#ffbe66' : '#ffdfb0';
+      targetCtx.lineWidth = 1.2;
       targetCtx.beginPath();
-      targetCtx.roundRect(-6, -3, 12, 6, 2.5);
+      targetCtx.roundRect(-6.5, -3.2, 13, 6.4, 2.5);
       targetCtx.fill();
-      if (tl.kind === 'coal') {
-        targetCtx.fillStyle = '#ff9d38';
-        targetCtx.beginPath();
-        targetCtx.arc(0, 0, 2, 0, Math.PI * 2);
-        targetCtx.fill();
-      }
+      targetCtx.stroke();
       targetCtx.restore();
     }
   }
@@ -1394,8 +1772,8 @@
 
     if (shieldTimer > 0) {
       targetCtx.save();
-      targetCtx.strokeStyle = `rgba(255, 178, 198, ${(0.35 + Math.sin(globalTime * 8) * 0.15).toFixed(3)})`;
-      targetCtx.lineWidth = 2.2;
+      targetCtx.strokeStyle = `rgba(255, 178, 198, ${(0.38 + Math.sin(globalTime * 8) * 0.16).toFixed(3)})`;
+      targetCtx.lineWidth = 2.4;
       targetCtx.beginPath();
       targetCtx.arc(player.x, player.y, 25, 0, Math.PI * 2);
       targetCtx.stroke();
@@ -1404,8 +1782,8 @@
 
     if (player.scarf.length > 1) {
       targetCtx.save();
-      targetCtx.strokeStyle = '#ff574d';
-      targetCtx.lineWidth = 4.8;
+      targetCtx.strokeStyle = '#ff4b42';
+      targetCtx.lineWidth = 5;
       targetCtx.lineCap = 'round';
       targetCtx.lineJoin = 'round';
       targetCtx.beginPath();
@@ -1420,9 +1798,9 @@
     targetCtx.save();
     targetCtx.translate(player.x + shiverX, player.y);
 
-    targetCtx.fillStyle = 'rgba(5, 12, 22, 0.42)';
+    targetCtx.fillStyle = 'rgba(4, 10, 18, 0.52)';
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 10, 11, 5.5, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 10.5, 12, 6, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
     if (mode === 'playing' && player.stamina < 98) {
@@ -1437,46 +1815,55 @@
     targetCtx.translate(0, -bob);
     targetCtx.rotate(player.angle);
 
-    targetCtx.fillStyle = '#5c412f';
+    // Backpack
+    targetCtx.fillStyle = '#6e472d';
+    targetCtx.strokeStyle = '#e0b790';
+    targetCtx.lineWidth = 1.2;
     targetCtx.beginPath();
     targetCtx.roundRect(-12, -7.5, 8, 15, 2.5);
     targetCtx.fill();
+    targetCtx.stroke();
 
-    targetCtx.fillStyle = '#2b8a9e';
+    // Vivid expedition parka for clear contrast against cool slate snow
+    targetCtx.fillStyle = '#18a6bf';
+    targetCtx.strokeStyle = '#dff8ff';
+    targetCtx.lineWidth = 1.4;
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 0, 10.5, 9.5, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 0, 10.8, 9.8, 0, 0, Math.PI * 2);
     targetCtx.fill();
+    targetCtx.stroke();
 
-    targetCtx.fillStyle = '#f2e8d8';
+    // Fur hood trim
+    targetCtx.fillStyle = '#fff3df';
     targetCtx.beginPath();
     targetCtx.arc(2.2, 0, 8, 0, Math.PI * 2);
     targetCtx.fill();
 
-    targetCtx.fillStyle = '#236f80';
+    targetCtx.fillStyle = '#127c90';
     targetCtx.beginPath();
     targetCtx.arc(1, 0, 6.2, 0, Math.PI * 2);
     targetCtx.fill();
 
-    targetCtx.fillStyle = '#f6cfa9';
+    targetCtx.fillStyle = '#f8d2ad';
     targetCtx.beginPath();
     targetCtx.ellipse(5.5, 0, 3.1, 4, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    targetCtx.fillStyle = '#182b3d';
+    targetCtx.fillStyle = '#162738';
     targetCtx.fillRect(5.2, -3, 2, 6);
 
     targetCtx.restore();
 
     if (player.carrying.length > 0) {
-      const startX = player.x - ((player.carrying.length - 1) * 8) / 2;
+      const startX = player.x - ((player.carrying.length - 1) * 8.5) / 2;
       for (let i = 0; i < player.carrying.length; i++) {
-        const cx = startX + i * 8;
-        const cy = player.y - 22;
-        targetCtx.fillStyle = player.carrying[i] === 'coal' ? '#252c36' : '#a86432';
-        targetCtx.strokeStyle = player.carrying[i] === 'coal' ? '#ff9d38' : '#f2c18a';
-        targetCtx.lineWidth = 1.3;
+        const cx = startX + i * 8.5;
+        const cy = player.y - 23;
+        targetCtx.fillStyle = player.carrying[i] === 'coal' ? '#202631' : '#c86f2c';
+        targetCtx.strokeStyle = player.carrying[i] === 'coal' ? '#ffbe66' : '#ffebb8';
+        targetCtx.lineWidth = 1.5;
         targetCtx.beginPath();
-        targetCtx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+        targetCtx.arc(cx, cy, 3.5, 0, Math.PI * 2);
         targetCtx.fill();
         targetCtx.stroke();
       }
@@ -1498,21 +1885,22 @@
     targetCtx.restore();
   }
 
+  // Cool desaturated perimeter pines frame the scene cleanly without distracting from gameplay
   function drawPine(targetCtx, p) {
     const sway = Math.sin(globalTime * 1.9 + p.phase) * (1 + wind.strength * 4) + wind.strength * 3.5;
     targetCtx.save();
     targetCtx.translate(p.x, p.y);
     targetCtx.scale(p.scale, p.scale);
 
-    targetCtx.fillStyle = 'rgba(6, 13, 24, 0.36)';
+    targetCtx.fillStyle = 'rgba(6, 13, 24, 0.34)';
     targetCtx.beginPath();
     targetCtx.ellipse(5, 9, 25, 14, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
     const layers = [
-      { r: 26, y: 0, s: sway * 0.25, col: '#13313d', snow: '#a9cce5' },
-      { r: 19.5, y: -10, s: sway * 0.55, col: '#18404d', snow: '#cbe3f4' },
-      { r: 12, y: -19, s: sway * 0.9, col: '#1f505d', snow: '#e8f4fc' },
+      { r: 26, y: 0, s: sway * 0.25, col: '#112733', snow: '#7f9eb8' },
+      { r: 19.5, y: -10, s: sway * 0.55, col: '#153240', snow: '#9cb8cf' },
+      { r: 12, y: -19, s: sway * 0.9, col: '#1a3f4d', snow: '#b8d2e6' },
     ];
     for (const ly of layers) {
       targetCtx.fillStyle = ly.col;
@@ -1550,7 +1938,7 @@
       const a = Math.max(0, pp.life / pp.maxLife);
       targetCtx.globalAlpha = a;
       targetCtx.lineWidth = 3;
-      targetCtx.strokeStyle = 'rgba(7, 16, 28, 0.8)';
+      targetCtx.strokeStyle = 'rgba(7, 16, 28, 0.85)';
       targetCtx.strokeText(pp.text, pp.x, pp.y);
       targetCtx.fillStyle = pp.color;
       targetCtx.fillText(pp.text, pp.x, pp.y);
@@ -1577,12 +1965,12 @@
 
     targetCtx.save();
     for (const s of snow) {
-      targetCtx.fillStyle = `rgba(232, 246, 255, ${s.alpha})`;
+      targetCtx.fillStyle = `rgba(220, 238, 252, ${s.alpha})`;
       if (wind.strength > 0.45 && s.depth >= 1) {
         targetCtx.beginPath();
         targetCtx.moveTo(s.x, s.y);
         targetCtx.lineTo(s.x - wind.dirX * (6 + wind.strength * 8), s.y - wind.dirY * 3.5);
-        targetCtx.strokeStyle = `rgba(232, 246, 255, ${(s.alpha * 0.85).toFixed(3)})`;
+        targetCtx.strokeStyle = `rgba(220, 238, 252, ${(s.alpha * 0.85).toFixed(3)})`;
         targetCtx.lineWidth = s.r * 0.9;
         targetCtx.stroke();
       } else {
@@ -1595,7 +1983,6 @@
   }
 
   function render() {
-    // Draw directly in exact 960x540 logical units scaled smoothly into backing buffer
     ctx.setTransform(view.scaleX, 0, 0, view.scaleY, 0, 0);
 
     let sx = 0;
@@ -1609,11 +1996,16 @@
     ctx.save();
     ctx.translate(sx, sy);
 
+    // Background scene layer
     ctx.drawImage(terrainCanvas, 0, 0);
+    drawAurora(ctx);
+    drawSled(ctx);
+    drawFlagStakes(ctx);
     drawWarmthGlow(ctx);
     drawFootprints(ctx);
     drawPointerReticle(ctx);
 
+    // Depth-sorted world objects (muted cover vs vivid interactive pickups/player)
     const drawables = [];
     drawables.push({ y: CAMP_Y, draw: () => drawCampfire(ctx) });
     for (const ob of obstacles) {
@@ -1637,6 +2029,7 @@
     }
 
     drawSnowAndWind(ctx);
+    drawTutorialHint(ctx);
     drawPopups(ctx);
 
     ctx.restore();
@@ -1679,7 +2072,6 @@
     view.scaleY = canvas.height / WORLD_H;
   }
 
-  // Map pointer coordinates strictly through the canvas bounding rectangle into 960x540 space
   function screenToWorld(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) {
@@ -1693,7 +2085,6 @@
     };
   }
 
-  // Event listeners
   window.addEventListener('resize', resize);
 
   window.addEventListener('keydown', (e) => {
@@ -1808,7 +2199,7 @@
       if (mode === 'playing') {
         updatePlaying(dt);
       } else {
-        coldVignette.style.opacity = mode === 'gameover' ? '0.68' : '0.08';
+        coldVignette.style.opacity = mode === 'gameover' ? '0.68' : '0.06';
       }
     }
 

@@ -235,6 +235,17 @@ body {
   color: #ffffff;
 }
 
+.wind-badge.tutorial {
+  background: rgba(42, 28, 14, 0.88);
+  border-color: rgba(255, 206, 118, 0.62);
+  color: #ffe9be;
+}
+
+.wind-badge.tutorial .wind-dot {
+  background: var(--warm-bright);
+  box-shadow: 0 0 10px var(--warm);
+}
+
 .wind-dot {
   width: 7px;
   height: 7px;
