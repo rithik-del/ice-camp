@@ -1,15 +1,23 @@
 (() => {
   'use strict';
 
-  // Logical playfield dimensions (scaled smoothly into any viewport)
-  const WORLD_W = 1120;
-  const WORLD_H = 640;
+  // Fixed logical playfield dimensions (16:9 exact)
+  const WORLD_W = 960;
+  const WORLD_H = 540;
   const CAMP_X = WORLD_W * 0.5;
-  const CAMP_Y = WORLD_H * 0.52;
+  const CAMP_Y = 278;
+  const PLAY_BOUNDS = {
+    minX: 62,
+    maxX: WORLD_W - 62,
+    minY: 62,
+    maxY: WORLD_H - 62,
+  };
   const MAX_FUEL_CARRY = 4;
   const BEST_KEY = 'g0155_ice_camp_best';
 
   // DOM references
+  const stage = document.getElementById('stage');
+  const canvasFrame = document.getElementById('canvasFrame');
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
   const coldVignette = document.getElementById('coldVignette');
@@ -25,6 +33,7 @@
   const scoreValue = document.getElementById('scoreValue');
   const windBadge = document.getElementById('windBadge');
   const windText = document.getElementById('windText');
+  const pointerReadout = document.getElementById('pointerReadout');
 
   const startOverlay = document.getElementById('startOverlay');
   const pauseOverlay = document.getElementById('pauseOverlay');
@@ -34,6 +43,7 @@
   const resumeBtn = document.getElementById('resumeBtn');
   const pauseRestartBtn = document.getElementById('pauseRestartBtn');
   const restartBtn = document.getElementById('restartBtn');
+  const retryBarBtn = document.getElementById('retryBarBtn');
   const muteBtn = document.getElementById('muteBtn');
   const muteIconOn = document.getElementById('muteIconOn');
   const muteIconOff = document.getElementById('muteIconOff');
@@ -45,17 +55,16 @@
   const endScore = document.getElementById('endScore');
   const endBest = document.getElementById('endBest');
 
-  // Viewport transform state
+  // Fitted canvas display metrics (backing pixels scale crisp while world stays 960x540)
   const view = {
-    cssW: window.innerWidth,
-    cssH: window.innerHeight,
+    cssW: WORLD_W,
+    cssH: WORLD_H,
     dpr: Math.min(window.devicePixelRatio || 1, 2),
-    scale: 1,
-    offsetX: 0,
-    offsetY: 0,
+    scaleX: 1,
+    scaleY: 1,
   };
 
-  // Optional procedural Web Audio (graceful fallback if unavailable)
+  // Optional procedural Web Audio (safe fallback if unavailable)
   const audio = {
     ctx: null,
     muted: false,
@@ -94,7 +103,7 @@
         osc.start(now);
         osc.stop(now + duration + 0.02);
       } catch (_) {
-        // Ignore transient audio scheduling issues
+        // Ignore transient audio errors
       }
     },
     pickup(kind) {
@@ -126,7 +135,6 @@
     },
   };
 
-  // Safe localStorage helpers
   function loadBestScore() {
     try {
       const raw = window.localStorage.getItem(BEST_KEY);
@@ -145,7 +153,6 @@
     }
   }
 
-  // Deterministic PRNG for scenic terrain & props
   function createRng(seed) {
     let s = seed >>> 0;
     return () => {
@@ -154,36 +161,35 @@
     };
   }
 
-  // Static camp layout
+  // Tactical windbreak layout tuned for the 960x540 playfield
   const obstacles = [
-    { kind: 'tent', x: 315, y: 245, r: 44, shelter: true, angle: -0.22 },
-    { kind: 'rock', x: 805, y: 225, r: 31, shelter: true },
-    { kind: 'rock', x: 255, y: 470, r: 28, shelter: true },
-    { kind: 'rock', x: 855, y: 458, r: 33, shelter: true },
-    { kind: 'rock', x: 560, y: 120, r: 24, shelter: true },
+    { kind: 'tent', x: 256, y: 196, r: 38, shelter: true, angle: -0.22 },
+    { kind: 'rock', x: 708, y: 180, r: 26, shelter: true },
+    { kind: 'rock', x: 214, y: 392, r: 24, shelter: true },
+    { kind: 'rock', x: 746, y: 380, r: 28, shelter: true },
+    { kind: 'rock', x: 480, y: 102, r: 20, shelter: true },
   ];
 
-  // Scenic pines ringing the outer clearing
+  // Perimeter pines framing all four sides of the 960x540 clearing without clipping corners
   const pines = [];
   (function buildPines() {
     const rng = createRng(1552026);
     const perimeter = [
-      [58, 74], [142, 58], [230, 82], [902, 66], [992, 56], [1072, 92],
-      [48, 178], [1068, 186], [42, 315], [1082, 326], [62, 438], [1058, 444],
-      [54, 560], [145, 582], [250, 594], [878, 590], [978, 578], [1066, 558],
-      [392, 58], [730, 56], [430, 592], [692, 594],
+      [112, 34], [218, 28], [344, 34], [616, 34], [742, 28], [848, 34],
+      [34, 128], [926, 134], [30, 266], [930, 274], [36, 408], [924, 412],
+      [118, 512], [234, 516], [372, 512], [588, 512], [728, 516], [844, 512],
     ];
     for (const [bx, by] of perimeter) {
       pines.push({
-        x: bx + (rng() - 0.5) * 20,
-        y: by + (rng() - 0.5) * 16,
-        scale: 0.8 + rng() * 0.42,
+        x: bx + (rng() - 0.5) * 14,
+        y: by + (rng() - 0.5) * 10,
+        scale: 0.66 + rng() * 0.28,
         phase: rng() * Math.PI * 2,
       });
     }
   })();
 
-  // Offscreen snow ground canvas for crisp, fast 60fps terrain
+  // Offscreen snow terrain sized to exact 960x540 logical units
   const terrainCanvas = document.createElement('canvas');
   terrainCanvas.width = WORLD_W;
   terrainCanvas.height = WORLD_H;
@@ -192,21 +198,20 @@
     const tctx = terrainCanvas.getContext('2d');
     const rng = createRng(99155);
 
-    // Base twilight snowfield gradient
-    const bg = tctx.createRadialGradient(CAMP_X, CAMP_Y, 45, CAMP_X, CAMP_Y, 720);
-    bg.addColorStop(0, '#304e6b');
-    bg.addColorStop(0.45, '#203850');
-    bg.addColorStop(0.82, '#132438');
+    const bg = tctx.createRadialGradient(CAMP_X, CAMP_Y, 36, CAMP_X, CAMP_Y, 610);
+    bg.addColorStop(0, '#31506e');
+    bg.addColorStop(0.46, '#203850');
+    bg.addColorStop(0.84, '#132438');
     bg.addColorStop(1, '#0c1828');
     tctx.fillStyle = bg;
     tctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Subtle wind-carved snow drifts
-    for (let i = 0; i < 24; i++) {
+    // Wind-carved snow drifts
+    for (let i = 0; i < 20; i++) {
       const dx = rng() * WORLD_W;
       const dy = rng() * WORLD_H;
-      const rx = 85 + rng() * 165;
-      const ry = 22 + rng() * 44;
+      const rx = 70 + rng() * 140;
+      const ry = 18 + rng() * 36;
       const rot = -0.22 + (rng() - 0.5) * 0.16;
 
       tctx.save();
@@ -215,34 +220,34 @@
 
       tctx.fillStyle = 'rgba(182, 220, 250, 0.055)';
       tctx.beginPath();
-      tctx.ellipse(0, -4, rx, ry, 0, 0, Math.PI * 2);
+      tctx.ellipse(0, -3, rx, ry, 0, 0, Math.PI * 2);
       tctx.fill();
 
       tctx.fillStyle = 'rgba(7, 17, 29, 0.14)';
       tctx.beginPath();
-      tctx.ellipse(6, 7, rx * 0.92, ry * 0.72, 0, 0, Math.PI * 2);
+      tctx.ellipse(5, 6, rx * 0.92, ry * 0.72, 0, 0, Math.PI * 2);
       tctx.fill();
       tctx.restore();
     }
 
-    // Camp clearing packed snow & subtle compass ring
+    // Packed snow clearing around campfire hearth
     tctx.save();
     tctx.translate(CAMP_X, CAMP_Y);
-    const pad = tctx.createRadialGradient(0, 0, 26, 0, 0, 128);
-    pad.addColorStop(0, 'rgba(20, 28, 38, 0.52)');
-    pad.addColorStop(0.48, 'rgba(140, 170, 198, 0.12)');
+    const pad = tctx.createRadialGradient(0, 0, 22, 0, 0, 108);
+    pad.addColorStop(0, 'rgba(20, 28, 38, 0.54)');
+    pad.addColorStop(0.5, 'rgba(140, 170, 198, 0.12)');
     pad.addColorStop(1, 'rgba(140, 170, 198, 0)');
     tctx.fillStyle = pad;
     tctx.beginPath();
-    tctx.arc(0, 0, 128, 0, Math.PI * 2);
+    tctx.arc(0, 0, 108, 0, Math.PI * 2);
     tctx.fill();
     tctx.restore();
 
-    // Subtle frosty snow sparkle speckles
-    for (let i = 0; i < 240; i++) {
+    // Frost sparkle specks
+    for (let i = 0; i < 200; i++) {
       const sx = rng() * WORLD_W;
       const sy = rng() * WORLD_H;
-      const sr = 0.7 + rng() * 1.6;
+      const sr = 0.65 + rng() * 1.4;
       const a = 0.06 + rng() * 0.14;
       tctx.fillStyle = `rgba(220, 240, 255, ${a.toFixed(3)})`;
       tctx.beginPath();
@@ -250,31 +255,59 @@
       tctx.fill();
     }
 
-    // Soft dashed arctic expedition perimeter markers
+    // Playable perimeter boundary trail inside the pine ring
     tctx.save();
-    tctx.strokeStyle = 'rgba(155, 200, 235, 0.13)';
-    tctx.lineWidth = 2;
-    tctx.setLineDash([8, 12]);
+    tctx.strokeStyle = 'rgba(165, 208, 240, 0.18)';
+    tctx.lineWidth = 1.8;
+    tctx.setLineDash([7, 10]);
     tctx.beginPath();
-    tctx.roundRect(72, 72, WORLD_W - 144, WORLD_H - 144, 48);
+    tctx.roundRect(
+      PLAY_BOUNDS.minX - 6,
+      PLAY_BOUNDS.minY - 6,
+      PLAY_BOUNDS.maxX - PLAY_BOUNDS.minX + 12,
+      PLAY_BOUNDS.maxY - PLAY_BOUNDS.minY + 12,
+      36
+    );
     tctx.stroke();
+    tctx.restore();
+
+    // Crisp corner survey brackets inside all 4 corners of the 960x540 logical frame
+    tctx.save();
+    const padC = 14;
+    const arm = 18;
+    tctx.strokeStyle = 'rgba(205, 232, 255, 0.42)';
+    tctx.lineWidth = 2;
+    tctx.lineCap = 'round';
+    const corners = [
+      [padC, padC, 1, 1],
+      [WORLD_W - padC, padC, -1, 1],
+      [padC, WORLD_H - padC, 1, -1],
+      [WORLD_W - padC, WORLD_H - padC, -1, -1],
+    ];
+    for (const [cx, cy, dx, dy] of corners) {
+      tctx.beginPath();
+      tctx.moveTo(cx + dx * arm, cy);
+      tctx.lineTo(cx, cy);
+      tctx.lineTo(cx, cy + dy * arm);
+      tctx.stroke();
+    }
     tctx.restore();
   }
 
   buildTerrain();
 
-  // Snowflakes (ambient multi-layer particle field)
+  // Snowflakes
   const snow = [];
   function initSnow() {
     snow.length = 0;
-    for (let i = 0; i < 150; i++) {
-      const depth = i < 70 ? 0 : i < 120 ? 1 : 2;
+    for (let i = 0; i < 130; i++) {
+      const depth = i < 60 ? 0 : i < 104 ? 1 : 2;
       snow.push({
         x: Math.random() * WORLD_W,
         y: Math.random() * WORLD_H,
-        r: depth === 0 ? 1.1 + Math.random() * 0.9 : depth === 1 ? 1.7 + Math.random() * 1.3 : 2.5 + Math.random() * 1.6,
-        vx: 16 + depth * 18 + Math.random() * 14,
-        vy: 30 + depth * 28 + Math.random() * 20,
+        r: depth === 0 ? 1.0 + Math.random() * 0.8 : depth === 1 ? 1.5 + Math.random() * 1.1 : 2.2 + Math.random() * 1.4,
+        vx: 15 + depth * 16 + Math.random() * 12,
+        vy: 26 + depth * 24 + Math.random() * 18,
         alpha: depth === 0 ? 0.28 : depth === 1 ? 0.48 : 0.68,
         drift: Math.random() * Math.PI * 2,
         depth,
@@ -282,10 +315,11 @@
     }
   }
 
-  // Input tracking
+  // Input state
   const keys = new Set();
   const pointer = {
     active: false,
+    hovering: false,
     worldX: CAMP_X,
     worldY: CAMP_Y,
   };
@@ -304,29 +338,27 @@
   let shakeTime = 0;
   let shakeAmp = 0;
 
-  // Gust / Blizzard cycle
   const wind = {
     phase: 'calm', // 'calm' | 'warn' | 'gust'
     timer: 15,
-    strength: 0, // smoothed 0..1
+    strength: 0,
     dirX: 0.94,
     dirY: 0.34,
   };
 
-  // Player
   const player = {
-    x: CAMP_X - 88,
-    y: CAMP_Y + 26,
+    x: CAMP_X - 78,
+    y: CAMP_Y + 22,
     vx: 0,
     vy: 0,
-    r: 15,
-    angle: -0.25,
+    r: 13,
+    angle: -0.22,
     stamina: 100,
     walkPhase: 0,
     stepDist: 0,
     breathTimer: 0.8,
     tossCooldown: 0,
-    carrying: [], // array of 'wood' | 'coal'
+    carrying: [],
     scarf: [],
     shiver: 0,
   };
@@ -334,11 +366,10 @@
   function resetScarf() {
     player.scarf = [];
     for (let i = 0; i < 5; i++) {
-      player.scarf.push({ x: player.x - i * 5, y: player.y + i * 2 });
+      player.scarf.push({ x: player.x - i * 4.5, y: player.y + i * 1.6 });
     }
   }
 
-  // Dynamic collections
   let items = [];
   let particles = [];
   let footprints = [];
@@ -347,7 +378,6 @@
   let spawnTimer = 0;
   let ambientEmberTimer = 0;
 
-  // Stone ring geometry around the campfire
   const fireStones = (() => {
     const rng = createRng(4012);
     const list = [];
@@ -355,10 +385,10 @@
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.14;
       list.push({
-        x: Math.cos(a) * (27 + rng() * 3),
-        y: Math.sin(a) * (23 + rng() * 3),
-        rx: 6 + rng() * 4,
-        ry: 4.5 + rng() * 3,
+        x: Math.cos(a) * (23 + rng() * 2.5),
+        y: Math.sin(a) * (20 + rng() * 2.5),
+        rx: 5 + rng() * 3.5,
+        ry: 4 + rng() * 2.5,
         rot: rng() * Math.PI,
         shade: 0.82 + rng() * 0.32,
       });
@@ -368,7 +398,7 @@
 
   function getWarmRadius() {
     if (fireFuel <= 0.4) return 0;
-    return 76 + (Math.min(100, fireFuel) / 100) * 144;
+    return 66 + (Math.min(100, fireFuel) / 100) * 116;
   }
 
   function addPopup(x, y, text, color) {
@@ -421,34 +451,29 @@
       }
     }
 
-    // Try finding a clear snow spot
-    const marginX = 96;
-    const marginY = 98;
+    const marginX = 78;
+    const marginY = 78;
     for (let attempt = 0; attempt < 36; attempt++) {
       const x = marginX + Math.random() * (WORLD_W - marginX * 2);
       const y = marginY + Math.random() * (WORLD_H - marginY * 2);
 
-      // Keep outside the immediate campfire ring
       const dCamp = Math.hypot(x - CAMP_X, y - CAMP_Y);
-      if (dCamp < 118) continue;
-      if (dCamp > 515 && attempt < 22) continue;
+      if (dCamp < 96) continue;
+      if (dCamp > 410 && attempt < 22) continue;
 
-      // Avoid player overlap so items don't pop instantly on top of player
-      if (Math.hypot(x - player.x, y - player.y) < 92 && attempt < 28) continue;
+      if (Math.hypot(x - player.x, y - player.y) < 76 && attempt < 28) continue;
 
-      // Avoid obstacles
       let blocked = false;
       for (const ob of obstacles) {
-        if (Math.hypot(x - ob.x, y - ob.y) < ob.r + 36) {
+        if (Math.hypot(x - ob.x, y - ob.y) < ob.r + 30) {
           blocked = true;
           break;
         }
       }
       if (blocked) continue;
 
-      // Avoid crowding other items
       for (const it of items) {
-        if (Math.hypot(x - it.x, y - it.y) < 62) {
+        if (Math.hypot(x - it.x, y - it.y) < 52) {
           blocked = true;
           break;
         }
@@ -459,7 +484,7 @@
         kind,
         x,
         y,
-        r: kind === 'supply' ? 16 : kind === 'coal' ? 15 : 17,
+        r: kind === 'supply' ? 14 : kind === 'coal' ? 13 : 15,
         age: 0,
         bob: Math.random() * Math.PI * 2,
       });
@@ -493,11 +518,11 @@
     wind.timer = 15;
     wind.strength = 0;
 
-    player.x = CAMP_X - 88;
-    player.y = CAMP_Y + 26;
+    player.x = CAMP_X - 78;
+    player.y = CAMP_Y + 22;
     player.vx = 0;
     player.vy = 0;
-    player.angle = -0.25;
+    player.angle = -0.22;
     player.stamina = 100;
     player.walkPhase = 0;
     player.stepDist = 0;
@@ -553,7 +578,6 @@
     timeValue.textContent = formatTime(elapsed);
     scoreValue.textContent = String(Math.floor(score));
 
-    // Wind status pill
     if (mode === 'playing') {
       if (wind.phase === 'warn') {
         windBadge.classList.remove('hidden', 'active');
@@ -570,11 +594,19 @@
       }
     }
 
-    // Frost vignette smoothly follows body heat loss
     const coldFactor = Math.max(0, Math.min(1, (48 - heat) / 48));
     const pulse = heat < 25 ? 0.1 + 0.08 * Math.sin(globalTime * 7) : 0;
     const vignetteOpacity = mode === 'menu' ? 0.08 : Math.min(0.92, coldFactor * 0.82 + pulse);
     coldVignette.style.opacity = vignetteOpacity.toFixed(3);
+  }
+
+  function updatePointerReadout(worldX, worldY) {
+    if (!pointerReadout) return;
+    if (worldX === null || worldY === null) {
+      pointerReadout.textContent = `${WORLD_W}×${WORLD_H}`;
+      return;
+    }
+    pointerReadout.textContent = `${Math.round(worldX)}, ${Math.round(worldY)}`;
   }
 
   function startGame() {
@@ -619,44 +651,34 @@
     updateHud();
   }
 
-  // Check if player is tucked downwind behind a boulder or tent
   function isPlayerSheltered() {
     for (const ob of obstacles) {
       const dx = player.x - ob.x;
       const dy = player.y - ob.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > ob.r + 58 || dist < ob.r + 6) continue;
-      // Dot product along wind direction (downwind side of obstacle)
+      if (dist > ob.r + 50 || dist < ob.r + 5) continue;
       const dot = (dx * wind.dirX + dy * wind.dirY) / dist;
       if (dot > 0.42) return true;
     }
     return false;
   }
 
-  // Resolve circle-vs-circle collisions for player against obstacles & campfire
   function resolveCollisions() {
-    // Soft camp boundaries inside the pine ring
-    const minX = 82;
-    const maxX = WORLD_W - 82;
-    const minY = 82;
-    const maxY = WORLD_H - 82;
-    if (player.x < minX) player.x = minX;
-    if (player.x > maxX) player.x = maxX;
-    if (player.y < minY) player.y = minY;
-    if (player.y > maxY) player.y = maxY;
+    if (player.x < PLAY_BOUNDS.minX) player.x = PLAY_BOUNDS.minX;
+    if (player.x > PLAY_BOUNDS.maxX) player.x = PLAY_BOUNDS.maxX;
+    if (player.y < PLAY_BOUNDS.minY) player.y = PLAY_BOUNDS.minY;
+    if (player.y > PLAY_BOUNDS.maxY) player.y = PLAY_BOUNDS.maxY;
 
-    // Campfire ring collision (keep player from stepping directly into coals)
     const fdx = player.x - CAMP_X;
     const fdy = player.y - CAMP_Y;
     const fDist = Math.hypot(fdx, fdy);
-    const minFireDist = player.r + 29;
+    const minFireDist = player.r + 25;
     if (fDist < minFireDist && fDist > 0.001) {
       const push = minFireDist - fDist;
       player.x += (fdx / fDist) * push;
       player.y += (fdy / fDist) * push;
     }
 
-    // Obstacles
     for (const ob of obstacles) {
       const dx = player.x - ob.x;
       const dy = player.y - ob.y;
@@ -674,16 +696,16 @@
     const gustBoost = 1 + wind.strength * 2.1;
     for (const s of snow) {
       s.drift += dt * (1.2 + s.depth * 0.4);
-      const wobble = Math.sin(s.drift) * (10 + s.depth * 6);
-      s.x += (s.vx * gustBoost + wind.dirX * wind.strength * 185) * dt;
+      const wobble = Math.sin(s.drift) * (8 + s.depth * 5);
+      s.x += (s.vx * gustBoost + wind.dirX * wind.strength * 155) * dt;
       s.y += (s.vy * (0.9 + wind.strength * 0.65) + wobble) * dt;
 
-      if (s.x > WORLD_W + 18) {
-        s.x = -12 - Math.random() * 20;
+      if (s.x > WORLD_W + 14) {
+        s.x = -10 - Math.random() * 16;
         s.y = Math.random() * WORLD_H;
       }
-      if (s.y > WORLD_H + 16) {
-        s.y = -12;
+      if (s.y > WORLD_H + 14) {
+        s.y = -10;
         s.x = Math.random() * WORLD_W;
       }
     }
@@ -698,34 +720,33 @@
       if (fireRatio > 0.02) {
         const emberColor = Math.random() < 0.55 ? '#ffd275' : '#ff8c38';
         particles.push({
-          x: CAMP_X + (Math.random() - 0.5) * 20,
-          y: CAMP_Y - 4 + (Math.random() - 0.5) * 10,
-          vx: wind.dirX * (22 + wind.strength * 95) + (Math.random() - 0.5) * 18,
-          vy: -(38 + fireRatio * 48 + Math.random() * 28),
-          size: 1.8 + Math.random() * 2.2 * (0.5 + fireRatio * 0.6),
+          x: CAMP_X + (Math.random() - 0.5) * 18,
+          y: CAMP_Y - 4 + (Math.random() - 0.5) * 8,
+          vx: wind.dirX * (18 + wind.strength * 80) + (Math.random() - 0.5) * 16,
+          vy: -(34 + fireRatio * 42 + Math.random() * 24),
+          size: 1.6 + Math.random() * 2 * (0.5 + fireRatio * 0.6),
           color: emberColor,
-          life: 0.55 + Math.random() * 0.55,
-          maxLife: 1.1,
+          life: 0.55 + Math.random() * 0.5,
+          maxLife: 1.05,
           kind: 'ember',
         });
       }
 
       if (Math.random() < 0.45) {
         particles.push({
-          x: CAMP_X + (Math.random() - 0.5) * 14,
-          y: CAMP_Y - 12,
-          vx: wind.dirX * (24 + wind.strength * 105) + (Math.random() - 0.5) * 12,
-          vy: -(24 + Math.random() * 18),
-          size: 6 + Math.random() * 7 * (0.35 + fireRatio * 0.65),
+          x: CAMP_X + (Math.random() - 0.5) * 12,
+          y: CAMP_Y - 10,
+          vx: wind.dirX * (20 + wind.strength * 90) + (Math.random() - 0.5) * 10,
+          vy: -(20 + Math.random() * 16),
+          size: 5 + Math.random() * 6 * (0.35 + fireRatio * 0.65),
           color: fireRatio > 0.05 ? 'rgba(180, 200, 220, 0.2)' : 'rgba(160, 185, 210, 0.11)',
-          life: 1.2 + Math.random() * 0.8,
-          maxLife: 2.0,
+          life: 1.15 + Math.random() * 0.75,
+          maxLife: 1.9,
           kind: 'smoke',
         });
       }
     }
 
-    // Update particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.life -= dt;
@@ -739,17 +760,15 @@
         p.vx *= 0.94;
         p.vy *= 0.94;
       } else if (p.kind === 'smoke') {
-        p.size += dt * 7;
+        p.size += dt * 6;
       }
     }
 
-    // Update footprints
     for (let i = footprints.length - 1; i >= 0; i--) {
       footprints[i].life -= dt;
       if (footprints[i].life <= 0) footprints.splice(i, 1);
     }
 
-    // Update tossed logs arcing into campfire
     for (let i = tossedLogs.length - 1; i >= 0; i--) {
       const t = tossedLogs[i];
       t.t += dt / t.dur;
@@ -766,17 +785,16 @@
         score += scoreGain * (wind.phase === 'gust' ? 1.5 : 1);
 
         audio.stoke();
-        triggerShake(isCoal ? 4.5 : 2.8, 0.16);
-        burst(CAMP_X, CAMP_Y - 4, isCoal ? 22 : 14, isCoal ? '#ffcf6b' : '#ff9938', 45, 165, 0.3, 0.72, 3.6);
-        addPopup(CAMP_X, CAMP_Y - 34, wasOut ? 'FIRE RELIT!' : `+${fuelGain} FIRE`, '#ffd97d');
+        triggerShake(isCoal ? 4 : 2.5, 0.16);
+        burst(CAMP_X, CAMP_Y - 4, isCoal ? 20 : 12, isCoal ? '#ffcf6b' : '#ff9938', 40, 140, 0.28, 0.68, 3.2);
+        addPopup(CAMP_X, CAMP_Y - 30, wasOut ? 'FIRE RELIT!' : `+${fuelGain} FIRE`, '#ffd97d');
       }
     }
 
-    // Update floating text popups
     for (let i = popups.length - 1; i >= 0; i--) {
       const pp = popups[i];
       pp.life -= dt;
-      pp.y -= 28 * dt;
+      pp.y -= 24 * dt;
       if (pp.life <= 0) popups.splice(i, 1);
     }
   }
@@ -786,7 +804,6 @@
     if (shieldTimer > 0) shieldTimer = Math.max(0, shieldTimer - dt);
     if (shakeTime > 0) shakeTime = Math.max(0, shakeTime - dt);
 
-    // Passive survival score (bonus during gusts)
     score += dt * (wind.phase === 'gust' ? 9 : 4);
 
     // Blizzard wind cycle
@@ -797,14 +814,14 @@
         wind.phase = 'warn';
         wind.timer = 3.5;
         audio.gustAlert();
-        addPopup(player.x, player.y - 32, 'GUST COMING', '#9de2ff');
+        addPopup(player.x, player.y - 28, 'GUST COMING', '#9de2ff');
       }
     } else if (wind.phase === 'warn') {
       wind.strength += (0.28 - wind.strength) * Math.min(1, dt * 2.2);
       if (wind.timer <= 0) {
         wind.phase = 'gust';
         wind.timer = Math.min(11, 7.2 + elapsed * 0.025);
-        triggerShake(3.2, 0.32);
+        triggerShake(2.8, 0.32);
       }
     } else if (wind.phase === 'gust') {
       wind.strength += (1 - wind.strength) * Math.min(1, dt * 2.4);
@@ -814,7 +831,7 @@
       }
     }
 
-    // Gather movement input
+    // Input vector
     let ix = 0;
     let iy = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) iy -= 1;
@@ -826,7 +843,7 @@
       const dx = pointer.worldX - player.x;
       const dy = pointer.worldY - player.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 14) {
+      if (dist > 10) {
         ix = dx / dist;
         iy = dy / dist;
       }
@@ -838,7 +855,6 @@
       iy /= inputLen;
     }
 
-    // Sprint handling
     const wantsSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && inputLen > 0.1;
     const isSprinting = wantsSprint && player.stamina > 2;
     if (isSprinting) {
@@ -847,13 +863,12 @@
       player.stamina = Math.min(100, player.stamina + (inputLen < 0.1 ? 30 : 18) * dt);
     }
 
-    // Slight drag when heading straight into a gust
     let windPush = 0;
     if (wind.strength > 0.2 && !sheltered) {
-      windPush = wind.strength * 24;
+      windPush = wind.strength * 21;
     }
 
-    const maxSpeed = isSprinting ? 295 : 196;
+    const maxSpeed = isSprinting ? 268 : 178;
     const targetVx = ix * maxSpeed + wind.dirX * windPush;
     const targetVy = iy * maxSpeed + wind.dirY * windPush * 0.55;
     const accel = inputLen > 0.05 ? 11.5 : 8.5;
@@ -869,7 +884,7 @@
 
     const moved = Math.hypot(player.x - prevX, player.y - prevY);
     if (moved > 0.25) {
-      player.walkPhase += moved * 0.12;
+      player.walkPhase += moved * 0.13;
       player.stepDist += moved;
       if (inputLen > 0.05) {
         const desiredAngle = Math.atan2(iy, ix);
@@ -878,11 +893,11 @@
         while (diff < -Math.PI) diff += Math.PI * 2;
         player.angle += diff * Math.min(1, 14 * dt);
       }
-      if (player.stepDist > 16) {
+      if (player.stepDist > 14) {
         player.stepDist = 0;
         const side = Math.sin(player.walkPhase) >= 0 ? 1 : -1;
-        const perpX = -Math.sin(player.angle) * side * 4.5;
-        const perpY = Math.cos(player.angle) * side * 4.5;
+        const perpX = -Math.sin(player.angle) * side * 3.8;
+        const perpY = Math.cos(player.angle) * side * 3.8;
         footprints.push({
           x: player.x + perpX,
           y: player.y + perpY,
@@ -890,26 +905,25 @@
           life: 6.5,
           maxLife: 6.5,
         });
-        if (footprints.length > 65) footprints.shift();
+        if (footprints.length > 60) footprints.shift();
         if (isSprinting) {
-          burst(player.x, player.y + 8, 2, 'rgba(220, 240, 255, 0.55)', 12, 34, 0.22, 0.4, 2.6);
+          burst(player.x, player.y + 7, 2, 'rgba(220, 240, 255, 0.55)', 10, 30, 0.2, 0.36, 2.2);
         }
       }
     }
 
-    // Scarf trail follows opposite movement + wind
-    if (player.scarf.length > 0) {
-      player.scarf[0].x = player.x - Math.cos(player.angle) * 6;
-      player.scarf[0].y = player.y - Math.sin(player.angle) * 6;
+    if (player.scarf.length > 1) {
+      player.scarf[0].x = player.x - Math.cos(player.angle) * 5;
+      player.scarf[0].y = player.y - Math.sin(player.angle) * 5;
       for (let i = 1; i < player.scarf.length; i++) {
         const prev = player.scarf[i - 1];
         const curr = player.scarf[i];
-        curr.x += (wind.dirX * (22 + wind.strength * 95) - player.vx * 0.14) * dt;
-        curr.y += (wind.dirY * (14 + wind.strength * 40) - player.vy * 0.14) * dt;
+        curr.x += (wind.dirX * (20 + wind.strength * 85) - player.vx * 0.14) * dt;
+        curr.y += (wind.dirY * (12 + wind.strength * 36) - player.vy * 0.14) * dt;
         const dx = curr.x - prev.x;
         const dy = curr.y - prev.y;
         const d = Math.hypot(dx, dy) || 0.001;
-        const segLen = 5.4;
+        const segLen = 4.6;
         if (d > segLen) {
           curr.x = prev.x + (dx / d) * segLen;
           curr.y = prev.y + (dy / d) * segLen;
@@ -917,18 +931,15 @@
       }
     }
 
-    // Shelter check behind tent/rocks during gusts
     sheltered = wind.phase === 'gust' && isPlayerSheltered();
 
-    // Campfire fuel burn (slowly ramps harder as minutes pass)
     const burnRate = (2.1 + Math.min(1.6, elapsed * 0.014)) * (wind.phase === 'gust' ? 1.4 : 1.0);
     fireFuel = Math.max(0, fireFuel - burnRate * dt);
 
-    // Body heat calculation
     const warmRadius = getWarmRadius();
     const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
     if (warmRadius > 0 && distToFire <= warmRadius) {
-      const closeness = 1 - Math.max(0, (distToFire - 35) / Math.max(1, warmRadius - 35));
+      const closeness = 1 - Math.max(0, (distToFire - 30) / Math.max(1, warmRadius - 30));
       const firePower = 0.55 + (fireFuel / 100) * 0.65;
       const gain = (16 + closeness * 24) * firePower;
       heat = Math.min(100, heat + gain * dt);
@@ -944,55 +955,49 @@
       player.shiver = Math.max(0, Math.min(1, (48 - heat) / 48));
     }
 
-    if (heat < 24 && heat > 0) {
-      audio.lowHeatPulse(elapsed);
-    }
+    if (heat < 24 && heat > 0) audio.lowHeatPulse(elapsed);
 
-    // Cold breath puffs
     player.breathTimer -= dt;
     if (player.breathTimer <= 0) {
       player.breathTimer = heat < 45 ? 0.85 : 1.65;
       particles.push({
-        x: player.x + Math.cos(player.angle) * 11,
-        y: player.y + Math.sin(player.angle) * 11 - 4,
-        vx: Math.cos(player.angle) * 10 + wind.dirX * (16 + wind.strength * 65),
-        vy: Math.sin(player.angle) * 6 - 10,
-        size: 3.2,
+        x: player.x + Math.cos(player.angle) * 9,
+        y: player.y + Math.sin(player.angle) * 9 - 3,
+        vx: Math.cos(player.angle) * 9 + wind.dirX * (14 + wind.strength * 55),
+        vy: Math.sin(player.angle) * 5 - 8,
+        size: 2.8,
         color: 'rgba(225, 242, 255, 0.34)',
-        life: 0.65,
-        maxLife: 0.65,
+        life: 0.6,
+        maxLife: 0.6,
         kind: 'smoke',
       });
     }
 
-    // Auto-toss carried wood/coal into the campfire when nearby
     if (player.tossCooldown > 0) player.tossCooldown -= dt;
-    if (distToFire <= 86 && player.carrying.length > 0 && player.tossCooldown <= 0) {
+    if (distToFire <= 76 && player.carrying.length > 0 && player.tossCooldown <= 0) {
       const nextFuel = player.carrying.shift();
       player.tossCooldown = 0.2;
       tossedLogs.push({
         kind: nextFuel,
         startX: player.x,
-        startY: player.y - 6,
+        startY: player.y - 5,
         t: 0,
         dur: 0.28,
       });
     }
 
-    // Collect items
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i];
       it.age += dt;
       it.bob += dt * 3.4;
 
       const d = Math.hypot(player.x - it.x, player.y - it.y);
-      if (d > player.r + it.r + 10) continue;
+      if (d > player.r + it.r + 9) continue;
 
       if (it.kind === 'wood' || it.kind === 'coal') {
         if (player.carrying.length >= MAX_FUEL_CARRY) {
-          // Gentle feedback popup once per cooldown
           if (it.fullHintCooldown === undefined || elapsed > it.fullHintCooldown) {
-            addPopup(player.x, player.y - 30, 'PACK FULL', '#ffd2a1');
+            addPopup(player.x, player.y - 26, 'PACK FULL', '#ffd2a1');
             it.fullHintCooldown = elapsed + 1.2;
           }
           continue;
@@ -1000,8 +1005,8 @@
         player.carrying.push(it.kind);
         score += it.kind === 'coal' ? 20 : 10;
         audio.pickup(it.kind);
-        burst(it.x, it.y, 8, it.kind === 'coal' ? '#ffb357' : '#d89b60', 30, 88, 0.25, 0.5, 2.8);
-        addPopup(it.x, it.y - 14, it.kind === 'coal' ? '+COAL' : '+WOOD', '#ffe0b3');
+        burst(it.x, it.y, 7, it.kind === 'coal' ? '#ffb357' : '#d89b60', 26, 76, 0.24, 0.46, 2.5);
+        addPopup(it.x, it.y - 12, it.kind === 'coal' ? '+COAL' : '+WOOD', '#ffe0b3');
         items.splice(i, 1);
       } else if (it.kind === 'supply') {
         suppliesCollected += 1;
@@ -1009,33 +1014,28 @@
         player.stamina = 100;
         score += 75;
         audio.pickup('supply');
-        burst(it.x, it.y, 12, '#62f0df', 35, 115, 0.3, 0.58, 3.2);
-        addPopup(it.x, it.y - 14, '+14 HEAT · +75', '#8afff0');
+        burst(it.x, it.y, 11, '#62f0df', 30, 100, 0.28, 0.52, 2.8);
+        addPopup(it.x, it.y - 12, '+14 HEAT · +75', '#8afff0');
         items.splice(i, 1);
       } else if (it.kind === 'flare') {
         heat = Math.min(100, heat + 24);
         shieldTimer = Math.max(shieldTimer, 5.5);
         score += 100;
         audio.pickup('flare');
-        burst(it.x, it.y, 18, '#ff99b8', 42, 138, 0.34, 0.66, 3.5);
-        addPopup(it.x, it.y - 14, 'WARMTH SHIELD!', '#ffd6e2');
+        burst(it.x, it.y, 15, '#ff99b8', 36, 120, 0.3, 0.6, 3.1);
+        addPopup(it.x, it.y - 12, 'WARMTH SHIELD!', '#ffd6e2');
         items.splice(i, 1);
       }
     }
 
-    // Keep supplies spawning at a lively, fair pace
     spawnTimer -= dt;
-    const maxItems = 7;
-    if (spawnTimer <= 0 && items.length < maxItems) {
+    if (spawnTimer <= 0 && items.length < 7) {
       spawnItem();
-      const fuelCountOnMap = items.filter((it) => it.kind === 'wood' || it.kind === 'coal').length;
-      if (fuelCountOnMap < 2) {
-        spawnItem('wood');
-      }
+      const fuelOnMap = items.filter((it) => it.kind === 'wood' || it.kind === 'coal').length;
+      if (fuelOnMap < 2) spawnItem('wood');
       spawnTimer = Math.max(1.8, 3.2 - elapsed * 0.01);
     }
 
-    // Check defeat condition
     if (heat <= 0) {
       endGame(
         fireFuel <= 0.5
@@ -1048,7 +1048,7 @@
     updateHud();
   }
 
-  // Drawing helpers
+  // Drawing helpers (in exact 960x540 logical units)
   function drawWarmthGlow(targetCtx) {
     const r = getWarmRadius();
     if (r <= 1) return;
@@ -1057,7 +1057,7 @@
     const gr = r * flicker;
 
     targetCtx.save();
-    const grad = targetCtx.createRadialGradient(CAMP_X, CAMP_Y, 10, CAMP_X, CAMP_Y, gr);
+    const grad = targetCtx.createRadialGradient(CAMP_X, CAMP_Y, 8, CAMP_X, CAMP_Y, gr);
     grad.addColorStop(0, 'rgba(255, 178, 72, 0.38)');
     grad.addColorStop(0.38, 'rgba(255, 128, 42, 0.2)');
     grad.addColorStop(0.75, 'rgba(255, 105, 36, 0.08)');
@@ -1067,10 +1067,9 @@
     targetCtx.arc(CAMP_X, CAMP_Y, gr, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Subtle thermal boundary dashed ring so player reads safe zone clearly
-    targetCtx.strokeStyle = 'rgba(255, 200, 118, 0.34)';
-    targetCtx.lineWidth = 2;
-    targetCtx.setLineDash([7, 9]);
+    targetCtx.strokeStyle = 'rgba(255, 200, 118, 0.36)';
+    targetCtx.lineWidth = 1.8;
+    targetCtx.setLineDash([6, 8]);
     targetCtx.lineDashOffset = -globalTime * 12;
     targetCtx.beginPath();
     targetCtx.arc(CAMP_X, CAMP_Y, r, 0, Math.PI * 2);
@@ -1086,7 +1085,7 @@
       targetCtx.rotate(fp.angle);
       targetCtx.fillStyle = `rgba(12, 26, 44, ${a.toFixed(3)})`;
       targetCtx.beginPath();
-      targetCtx.ellipse(0, 0, 4.2, 2.3, 0, 0, Math.PI * 2);
+      targetCtx.ellipse(0, 0, 3.8, 2, 0, 0, Math.PI * 2);
       targetCtx.fill();
       targetCtx.restore();
     }
@@ -1098,13 +1097,11 @@
     targetCtx.save();
     targetCtx.translate(CAMP_X, CAMP_Y);
 
-    // Ash bed shadow
     targetCtx.fillStyle = 'rgba(8, 12, 18, 0.52)';
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 4, 34, 29, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 3, 29, 25, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Stone ring
     for (const st of fireStones) {
       targetCtx.save();
       targetCtx.translate(st.x, st.y);
@@ -1114,62 +1111,55 @@
       targetCtx.beginPath();
       targetCtx.ellipse(0, 0, st.rx, st.ry, 0, 0, Math.PI * 2);
       targetCtx.fill();
-      // tiny snow/light rim
       targetCtx.fillStyle = ratio > 0.1 ? 'rgba(255, 198, 128, 0.25)' : 'rgba(200, 224, 245, 0.28)';
       targetCtx.beginPath();
-      targetCtx.ellipse(-1, -1.5, st.rx * 0.65, st.ry * 0.45, 0, 0, Math.PI * 2);
+      targetCtx.ellipse(-1, -1, st.rx * 0.65, st.ry * 0.45, 0, 0, Math.PI * 2);
       targetCtx.fill();
       targetCtx.restore();
     }
 
-    // Crossed firewood logs
     targetCtx.strokeStyle = '#4e2f1d';
-    targetCtx.lineWidth = 7;
+    targetCtx.lineWidth = 6;
     targetCtx.lineCap = 'round';
     targetCtx.beginPath();
-    targetCtx.moveTo(-16, 7);
-    targetCtx.lineTo(15, -8);
-    targetCtx.moveTo(-14, -9);
-    targetCtx.lineTo(16, 8);
+    targetCtx.moveTo(-14, 6);
+    targetCtx.lineTo(13, -7);
+    targetCtx.moveTo(-12, -8);
+    targetCtx.lineTo(14, 7);
     targetCtx.stroke();
 
-    // Glowing coals underneath
     const emberAlpha = 0.26 + ratio * 0.68 + Math.sin(globalTime * 6) * 0.06;
     targetCtx.fillStyle = `rgba(255, 92, 32, ${Math.min(1, emberAlpha).toFixed(3)})`;
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 1, 13, 9, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 1, 11, 7.5, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Multi-layer animated flame tongues
     if (ratio > 0.02) {
-      const hScale = 0.45 + ratio * 0.85;
-      const sway = Math.sin(globalTime * 11.2) * 3.5 + wind.dirX * wind.strength * 8;
-      const sway2 = Math.cos(globalTime * 14.5) * 2.8 + wind.dirX * wind.strength * 6;
+      const hScale = 0.42 + ratio * 0.8;
+      const sway = Math.sin(globalTime * 11.2) * 3 + wind.dirX * wind.strength * 7;
+      const sway2 = Math.cos(globalTime * 14.5) * 2.4 + wind.dirX * wind.strength * 5;
 
-      // Outer deep orange tongue
       targetCtx.fillStyle = '#ff632b';
       targetCtx.beginPath();
-      targetCtx.moveTo(-14 * hScale, 3);
-      targetCtx.quadraticCurveTo(-15 * hScale, -18 * hScale, sway, -38 * hScale);
-      targetCtx.quadraticCurveTo(15 * hScale, -18 * hScale, 14 * hScale, 3);
+      targetCtx.moveTo(-12 * hScale, 2);
+      targetCtx.quadraticCurveTo(-13 * hScale, -16 * hScale, sway, -33 * hScale);
+      targetCtx.quadraticCurveTo(13 * hScale, -16 * hScale, 12 * hScale, 2);
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Middle warm amber tongue
       targetCtx.fillStyle = '#ffab36';
       targetCtx.beginPath();
-      targetCtx.moveTo(-9.5 * hScale, 3);
-      targetCtx.quadraticCurveTo(-9 * hScale, -13 * hScale, sway2 * 0.8, -28 * hScale);
-      targetCtx.quadraticCurveTo(10 * hScale, -13 * hScale, 9.5 * hScale, 3);
+      targetCtx.moveTo(-8.5 * hScale, 2);
+      targetCtx.quadraticCurveTo(-8 * hScale, -11 * hScale, sway2 * 0.8, -24 * hScale);
+      targetCtx.quadraticCurveTo(8.5 * hScale, -11 * hScale, 8.5 * hScale, 2);
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Inner bright core
       targetCtx.fillStyle = '#fff0a6';
       targetCtx.beginPath();
-      targetCtx.moveTo(-5.5 * hScale, 2);
-      targetCtx.quadraticCurveTo(-5 * hScale, -8 * hScale, sway * 0.35, -16 * hScale);
-      targetCtx.quadraticCurveTo(5 * hScale, -8 * hScale, 5.5 * hScale, 2);
+      targetCtx.moveTo(-4.8 * hScale, 1.5);
+      targetCtx.quadraticCurveTo(-4.2 * hScale, -7 * hScale, sway * 0.35, -14 * hScale);
+      targetCtx.quadraticCurveTo(4.2 * hScale, -7 * hScale, 4.8 * hScale, 1.5);
       targetCtx.closePath();
       targetCtx.fill();
     }
@@ -1182,76 +1172,68 @@
     targetCtx.translate(ob.x, ob.y);
 
     if (ob.kind === 'tent') {
-      // Soft ground shadow
       targetCtx.fillStyle = 'rgba(7, 15, 27, 0.38)';
       targetCtx.beginPath();
-      targetCtx.ellipse(8, 12, 48, 28, ob.angle || 0, 0, Math.PI * 2);
+      targetCtx.ellipse(7, 10, 42, 24, ob.angle || 0, 0, Math.PI * 2);
       targetCtx.fill();
 
       targetCtx.rotate(ob.angle || 0);
 
-      // Tent guy lines
       targetCtx.strokeStyle = 'rgba(220, 238, 255, 0.25)';
-      targetCtx.lineWidth = 1.5;
+      targetCtx.lineWidth = 1.4;
       targetCtx.beginPath();
-      targetCtx.moveTo(-40, 0);
-      targetCtx.lineTo(-56, -8);
-      targetCtx.moveTo(40, 0);
-      targetCtx.lineTo(56, 8);
+      targetCtx.moveTo(-34, 0);
+      targetCtx.lineTo(-48, -7);
+      targetCtx.moveTo(34, 0);
+      targetCtx.lineTo(48, 7);
       targetCtx.stroke();
 
-      // Rear shaded slope
       targetCtx.fillStyle = '#1b5d6c';
       targetCtx.beginPath();
-      targetCtx.moveTo(-40, -24);
-      targetCtx.lineTo(40, -24);
-      targetCtx.lineTo(42, 0);
-      targetCtx.lineTo(-42, 0);
+      targetCtx.moveTo(-34, -20);
+      targetCtx.lineTo(34, -20);
+      targetCtx.lineTo(36, 0);
+      targetCtx.lineTo(-36, 0);
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Front sunlit/warm slope
       targetCtx.fillStyle = '#e07a3c';
       targetCtx.beginPath();
-      targetCtx.moveTo(-42, 0);
-      targetCtx.lineTo(42, 0);
-      targetCtx.lineTo(38, 24);
-      targetCtx.lineTo(-38, 24);
+      targetCtx.moveTo(-36, 0);
+      targetCtx.lineTo(36, 0);
+      targetCtx.lineTo(32, 20);
+      targetCtx.lineTo(-32, 20);
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Snow cap clinging along ridge
       targetCtx.fillStyle = '#e3f1fc';
       targetCtx.beginPath();
-      targetCtx.roundRect(-38, -7, 76, 11, 5);
+      targetCtx.roundRect(-32, -6, 64, 9.5, 4.5);
       targetCtx.fill();
 
-      // Ridge pole
       targetCtx.strokeStyle = '#6b472b';
-      targetCtx.lineWidth = 3;
+      targetCtx.lineWidth = 2.6;
       targetCtx.beginPath();
-      targetCtx.moveTo(-43, 0);
-      targetCtx.lineTo(43, 0);
+      targetCtx.moveTo(-37, 0);
+      targetCtx.lineTo(37, 0);
       targetCtx.stroke();
 
-      // Dark doorway + warm tiny lantern glow facing camp
       targetCtx.fillStyle = '#203242';
       targetCtx.beginPath();
-      targetCtx.moveTo(10, 24);
-      targetCtx.lineTo(22, 6);
-      targetCtx.lineTo(32, 24);
+      targetCtx.moveTo(8, 20);
+      targetCtx.lineTo(18, 5);
+      targetCtx.lineTo(27, 20);
       targetCtx.closePath();
       targetCtx.fill();
 
       targetCtx.fillStyle = 'rgba(255, 204, 112, 0.58)';
       targetCtx.beginPath();
-      targetCtx.arc(21.5, 19, 3.5, 0, Math.PI * 2);
+      targetCtx.arc(17.5, 16, 3, 0, Math.PI * 2);
       targetCtx.fill();
     } else {
-      // Faceted granite boulder with snow cap
       targetCtx.fillStyle = 'rgba(6, 14, 24, 0.36)';
       targetCtx.beginPath();
-      targetCtx.ellipse(7, 9, ob.r * 1.04, ob.r * 0.78, 0.15, 0, Math.PI * 2);
+      targetCtx.ellipse(6, 8, ob.r * 1.04, ob.r * 0.78, 0.15, 0, Math.PI * 2);
       targetCtx.fill();
 
       targetCtx.fillStyle = '#405368';
@@ -1265,7 +1247,6 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Dark lower facet
       targetCtx.fillStyle = '#2b3a4b';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.32, ob.r * 0.76);
@@ -1275,7 +1256,6 @@
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Snow pillow cap
       targetCtx.fillStyle = '#dcedfa';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.62, -ob.r * 0.5);
@@ -1291,19 +1271,17 @@
   function drawItem(targetCtx, it) {
     const pop = Math.min(1, it.age / 0.28);
     const bounce = pop < 1 ? 0.4 + 0.6 * Math.sin(pop * Math.PI * 0.5) * (1 + (1 - pop) * 0.25) : 1;
-    const hover = Math.sin(it.bob) * 2.5;
+    const hover = Math.sin(it.bob) * 2.2;
 
     targetCtx.save();
     targetCtx.translate(it.x, it.y);
     targetCtx.scale(bounce, bounce);
 
-    // Soft ground shadow
     targetCtx.fillStyle = 'rgba(5, 14, 24, 0.34)';
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 10, 14, 7, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 9, 12, 6, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Subtle beacon halo for readability
     const haloColor =
       it.kind === 'supply'
         ? 'rgba(70, 217, 200, 0.22)'
@@ -1314,82 +1292,74 @@
             : 'rgba(240, 182, 112, 0.18)';
     targetCtx.fillStyle = haloColor;
     targetCtx.beginPath();
-    targetCtx.arc(0, hover, 20 + Math.sin(it.bob) * 2.2, 0, Math.PI * 2);
+    targetCtx.arc(0, hover, 17 + Math.sin(it.bob) * 1.8, 0, Math.PI * 2);
     targetCtx.fill();
 
     targetCtx.translate(0, hover);
 
     if (it.kind === 'wood') {
-      // Stacked firewood logs with twine
       targetCtx.fillStyle = '#7e4823';
       targetCtx.beginPath();
-      targetCtx.roundRect(-14, -3, 28, 8, 4);
+      targetCtx.roundRect(-12, -2.5, 24, 7, 3.5);
       targetCtx.fill();
       targetCtx.fillStyle = '#a05d2f';
       targetCtx.beginPath();
-      targetCtx.roundRect(-11, -9, 24, 8, 4);
+      targetCtx.roundRect(-9.5, -7.5, 21, 7, 3.5);
       targetCtx.fill();
-      // Cut wood end ring
       targetCtx.fillStyle = '#e6bd8a';
       targetCtx.beginPath();
-      targetCtx.ellipse(12, 1, 2.8, 3.8, 0, 0, Math.PI * 2);
-      targetCtx.ellipse(11, -5, 2.6, 3.6, 0, 0, Math.PI * 2);
+      targetCtx.ellipse(10.5, 1, 2.4, 3.2, 0, 0, Math.PI * 2);
+      targetCtx.ellipse(9.5, -4, 2.2, 3, 0, 0, Math.PI * 2);
       targetCtx.fill();
-      // Binding twine
       targetCtx.strokeStyle = '#d7c097';
-      targetCtx.lineWidth = 2;
+      targetCtx.lineWidth = 1.8;
       targetCtx.beginPath();
-      targetCtx.moveTo(-2, -10);
-      targetCtx.lineTo(-2, 6);
+      targetCtx.moveTo(-2, -8.5);
+      targetCtx.lineTo(-2, 5);
       targetCtx.stroke();
     } else if (it.kind === 'coal') {
-      // Faceted ember coal core
       targetCtx.fillStyle = '#202631';
       targetCtx.beginPath();
-      targetCtx.moveTo(-11, 6);
-      targetCtx.lineTo(-13, -4);
-      targetCtx.lineTo(-3, -12);
-      targetCtx.lineTo(10, -8);
-      targetCtx.lineTo(13, 3);
-      targetCtx.lineTo(2, 10);
+      targetCtx.moveTo(-9.5, 5);
+      targetCtx.lineTo(-11, -3.5);
+      targetCtx.lineTo(-2.5, -10.5);
+      targetCtx.lineTo(8.5, -7);
+      targetCtx.lineTo(11, 2.5);
+      targetCtx.lineTo(2, 8.5);
       targetCtx.closePath();
       targetCtx.fill();
 
-      // Hot glowing veins
       const glow = 0.72 + 0.25 * Math.sin(globalTime * 6 + it.bob);
       targetCtx.strokeStyle = `rgba(255, 148, 42, ${glow.toFixed(3)})`;
-      targetCtx.lineWidth = 2.4;
+      targetCtx.lineWidth = 2.1;
       targetCtx.beginPath();
-      targetCtx.moveTo(-7, 2);
-      targetCtx.lineTo(0, -3);
-      targetCtx.lineTo(7, 2);
-      targetCtx.moveTo(0, -3);
-      targetCtx.lineTo(1, -8);
+      targetCtx.moveTo(-6, 1.5);
+      targetCtx.lineTo(0, -2.5);
+      targetCtx.lineTo(6, 1.5);
+      targetCtx.moveTo(0, -2.5);
+      targetCtx.lineTo(1, -7);
       targetCtx.stroke();
     } else if (it.kind === 'supply') {
-      // Arctic expedition supply crate
       targetCtx.fillStyle = '#185e6a';
       targetCtx.strokeStyle = '#9efbf0';
-      targetCtx.lineWidth = 1.6;
+      targetCtx.lineWidth = 1.5;
       targetCtx.beginPath();
-      targetCtx.roundRect(-12, -11, 24, 22, 4);
+      targetCtx.roundRect(-10.5, -9.5, 21, 19, 3.5);
       targetCtx.fill();
       targetCtx.stroke();
 
-      // Crisp cross emblem
       targetCtx.fillStyle = '#e7fffa';
-      targetCtx.fillRect(-2.5, -6, 5, 12);
-      targetCtx.fillRect(-6, -2.5, 12, 5);
+      targetCtx.fillRect(-2.2, -5.2, 4.4, 10.4);
+      targetCtx.fillRect(-5.2, -2.2, 10.4, 4.4);
     } else if (it.kind === 'flare') {
-      // Thermal flare capsule
       targetCtx.rotate(-0.45);
       targetCtx.fillStyle = '#d9416c';
       targetCtx.beginPath();
-      targetCtx.roundRect(-13, -5, 22, 10, 4);
+      targetCtx.roundRect(-11, -4.5, 19, 9, 3.5);
       targetCtx.fill();
       targetCtx.fillStyle = '#ffd97d';
       targetCtx.beginPath();
-      targetCtx.arc(10, 0, 5.5 + Math.sin(globalTime * 12) * 1.4, 0, Math.PI * 2);
+      targetCtx.arc(8.5, 0, 4.8 + Math.sin(globalTime * 12) * 1.2, 0, Math.PI * 2);
       targetCtx.fill();
     }
 
@@ -1400,18 +1370,18 @@
     for (const tl of tossedLogs) {
       const p = tl.t;
       const x = tl.startX + (CAMP_X - tl.startX) * p;
-      const y = tl.startY + (CAMP_Y - 6 - tl.startY) * p - Math.sin(p * Math.PI) * 38;
+      const y = tl.startY + (CAMP_Y - 5 - tl.startY) * p - Math.sin(p * Math.PI) * 32;
       targetCtx.save();
       targetCtx.translate(x, y);
       targetCtx.rotate(p * Math.PI * 3);
       targetCtx.fillStyle = tl.kind === 'coal' ? '#2c3440' : '#9c5b2e';
       targetCtx.beginPath();
-      targetCtx.roundRect(-7, -3.5, 14, 7, 3);
+      targetCtx.roundRect(-6, -3, 12, 6, 2.5);
       targetCtx.fill();
       if (tl.kind === 'coal') {
         targetCtx.fillStyle = '#ff9d38';
         targetCtx.beginPath();
-        targetCtx.arc(0, 0, 2.2, 0, Math.PI * 2);
+        targetCtx.arc(0, 0, 2, 0, Math.PI * 2);
         targetCtx.fill();
       }
       targetCtx.restore();
@@ -1419,25 +1389,23 @@
   }
 
   function drawPlayer(targetCtx) {
-    const shiverX = player.shiver > 0.1 ? Math.sin(globalTime * 48) * 1.8 * player.shiver : 0;
-    const bob = Math.abs(Math.sin(player.walkPhase)) * 2.2;
+    const shiverX = player.shiver > 0.1 ? Math.sin(globalTime * 48) * 1.5 * player.shiver : 0;
+    const bob = Math.abs(Math.sin(player.walkPhase)) * 2;
 
-    // Warm flare shield aura if active
     if (shieldTimer > 0) {
       targetCtx.save();
       targetCtx.strokeStyle = `rgba(255, 178, 198, ${(0.35 + Math.sin(globalTime * 8) * 0.15).toFixed(3)})`;
-      targetCtx.lineWidth = 2.5;
+      targetCtx.lineWidth = 2.2;
       targetCtx.beginPath();
-      targetCtx.arc(player.x, player.y, 29, 0, Math.PI * 2);
+      targetCtx.arc(player.x, player.y, 25, 0, Math.PI * 2);
       targetCtx.stroke();
       targetCtx.restore();
     }
 
-    // Trailing scarf
     if (player.scarf.length > 1) {
       targetCtx.save();
       targetCtx.strokeStyle = '#ff574d';
-      targetCtx.lineWidth = 5.5;
+      targetCtx.lineWidth = 4.8;
       targetCtx.lineCap = 'round';
       targetCtx.lineJoin = 'round';
       targetCtx.beginPath();
@@ -1452,95 +1420,99 @@
     targetCtx.save();
     targetCtx.translate(player.x + shiverX, player.y);
 
-    // Ground shadow
     targetCtx.fillStyle = 'rgba(5, 12, 22, 0.42)';
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 12, 13, 6.5, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 10, 11, 5.5, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Subtle stamina arc only when depleted
     if (mode === 'playing' && player.stamina < 98) {
       const frac = player.stamina / 100;
       targetCtx.strokeStyle = 'rgba(130, 225, 255, 0.72)';
-      targetCtx.lineWidth = 2.6;
+      targetCtx.lineWidth = 2.3;
       targetCtx.beginPath();
-      targetCtx.arc(0, 11, 20, Math.PI * 0.15, Math.PI * 0.15 + Math.PI * 0.7 * frac);
+      targetCtx.arc(0, 9, 17, Math.PI * 0.15, Math.PI * 0.15 + Math.PI * 0.7 * frac);
       targetCtx.stroke();
     }
 
     targetCtx.translate(0, -bob);
     targetCtx.rotate(player.angle);
 
-    // Backpack behind explorer
     targetCtx.fillStyle = '#5c412f';
     targetCtx.beginPath();
-    targetCtx.roundRect(-14, -9, 9, 18, 3);
+    targetCtx.roundRect(-12, -7.5, 8, 15, 2.5);
     targetCtx.fill();
 
-    // Parka body
     targetCtx.fillStyle = '#2b8a9e';
     targetCtx.beginPath();
-    targetCtx.ellipse(0, 0, 12, 11, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(0, 0, 10.5, 9.5, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Fur trim hood collar
     targetCtx.fillStyle = '#f2e8d8';
     targetCtx.beginPath();
-    targetCtx.arc(2.5, 0, 9.2, 0, Math.PI * 2);
+    targetCtx.arc(2.2, 0, 8, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Inner hood / face
     targetCtx.fillStyle = '#236f80';
     targetCtx.beginPath();
-    targetCtx.arc(1.2, 0, 7.2, 0, Math.PI * 2);
+    targetCtx.arc(1, 0, 6.2, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Warm face visor
     targetCtx.fillStyle = '#f6cfa9';
     targetCtx.beginPath();
-    targetCtx.ellipse(6.5, 0, 3.6, 4.6, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(5.5, 0, 3.1, 4, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Small dark goggles
     targetCtx.fillStyle = '#182b3d';
-    targetCtx.fillRect(6, -3.5, 2.2, 7);
+    targetCtx.fillRect(5.2, -3, 2, 6);
 
     targetCtx.restore();
 
-    // Mini carried-fuel stack dots hovering cleanly near explorer
     if (player.carrying.length > 0) {
-      const startX = player.x - ((player.carrying.length - 1) * 9) / 2;
+      const startX = player.x - ((player.carrying.length - 1) * 8) / 2;
       for (let i = 0; i < player.carrying.length; i++) {
-        const cx = startX + i * 9;
-        const cy = player.y - 25;
+        const cx = startX + i * 8;
+        const cy = player.y - 22;
         targetCtx.fillStyle = player.carrying[i] === 'coal' ? '#252c36' : '#a86432';
         targetCtx.strokeStyle = player.carrying[i] === 'coal' ? '#ff9d38' : '#f2c18a';
-        targetCtx.lineWidth = 1.4;
+        targetCtx.lineWidth = 1.3;
         targetCtx.beginPath();
-        targetCtx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+        targetCtx.arc(cx, cy, 3.2, 0, Math.PI * 2);
         targetCtx.fill();
         targetCtx.stroke();
       }
     }
   }
 
+  function drawPointerReticle(targetCtx) {
+    if (mode !== 'playing' || !pointer.active) return;
+    targetCtx.save();
+    targetCtx.strokeStyle = 'rgba(255, 224, 148, 0.72)';
+    targetCtx.lineWidth = 1.5;
+    targetCtx.beginPath();
+    targetCtx.arc(pointer.worldX, pointer.worldY, 9, 0, Math.PI * 2);
+    targetCtx.stroke();
+    targetCtx.fillStyle = 'rgba(255, 224, 148, 0.9)';
+    targetCtx.beginPath();
+    targetCtx.arc(pointer.worldX, pointer.worldY, 2.2, 0, Math.PI * 2);
+    targetCtx.fill();
+    targetCtx.restore();
+  }
+
   function drawPine(targetCtx, p) {
-    const sway = Math.sin(globalTime * 1.9 + p.phase) * (1.2 + wind.strength * 4.5) + wind.strength * 4;
+    const sway = Math.sin(globalTime * 1.9 + p.phase) * (1 + wind.strength * 4) + wind.strength * 3.5;
     targetCtx.save();
     targetCtx.translate(p.x, p.y);
     targetCtx.scale(p.scale, p.scale);
 
-    // Shadow
     targetCtx.fillStyle = 'rgba(6, 13, 24, 0.36)';
     targetCtx.beginPath();
-    targetCtx.ellipse(6, 10, 26, 15, 0, 0, Math.PI * 2);
+    targetCtx.ellipse(5, 9, 25, 14, 0, 0, Math.PI * 2);
     targetCtx.fill();
 
-    // Layered pine boughs
     const layers = [
-      { r: 28, y: 0, s: sway * 0.25, col: '#13313d', snow: '#a9cce5' },
-      { r: 21, y: -11, s: sway * 0.55, col: '#18404d', snow: '#cbe3f4' },
-      { r: 13, y: -21, s: sway * 0.9, col: '#1f505d', snow: '#e8f4fc' },
+      { r: 26, y: 0, s: sway * 0.25, col: '#13313d', snow: '#a9cce5' },
+      { r: 19.5, y: -10, s: sway * 0.55, col: '#18404d', snow: '#cbe3f4' },
+      { r: 12, y: -19, s: sway * 0.9, col: '#1f505d', snow: '#e8f4fc' },
     ];
     for (const ly of layers) {
       targetCtx.fillStyle = ly.col;
@@ -1548,10 +1520,9 @@
       targetCtx.arc(ly.s, ly.y, ly.r, 0, Math.PI * 2);
       targetCtx.fill();
 
-      // Snow crest on windward/top side
       targetCtx.fillStyle = ly.snow;
       targetCtx.beginPath();
-      targetCtx.arc(ly.s - 3, ly.y - 4, ly.r * 0.68, Math.PI * 0.9, Math.PI * 2.05);
+      targetCtx.arc(ly.s - 2.5, ly.y - 3.5, ly.r * 0.68, Math.PI * 0.9, Math.PI * 2.05);
       targetCtx.fill();
     }
 
@@ -1573,12 +1544,12 @@
 
   function drawPopups(targetCtx) {
     targetCtx.save();
-    targetCtx.font = '800 13px "Segoe UI", system-ui, sans-serif';
+    targetCtx.font = '800 12px "Segoe UI", system-ui, sans-serif';
     targetCtx.textAlign = 'center';
     for (const pp of popups) {
       const a = Math.max(0, pp.life / pp.maxLife);
       targetCtx.globalAlpha = a;
-      targetCtx.lineWidth = 3.5;
+      targetCtx.lineWidth = 3;
       targetCtx.strokeStyle = 'rgba(7, 16, 28, 0.8)';
       targetCtx.strokeText(pp.text, pp.x, pp.y);
       targetCtx.fillStyle = pp.color;
@@ -1588,31 +1559,29 @@
   }
 
   function drawSnowAndWind(targetCtx) {
-    // Wind streaks across viewport during blizzard gusts
     if (wind.strength > 0.14) {
       targetCtx.save();
       targetCtx.strokeStyle = `rgba(210, 238, 255, ${(wind.strength * 0.24).toFixed(3)})`;
-      targetCtx.lineWidth = 1.6;
-      const streakCount = Math.floor(8 + wind.strength * 20);
+      targetCtx.lineWidth = 1.4;
+      const streakCount = Math.floor(8 + wind.strength * 18);
       for (let i = 0; i < streakCount; i++) {
-        const sx = ((globalTime * (420 + i * 27) + i * 193) % (WORLD_W + 220)) - 110;
-        const sy = ((i * 89 + globalTime * 110) % (WORLD_H + 80)) - 40;
+        const sx = ((globalTime * (380 + i * 24) + i * 173) % (WORLD_W + 180)) - 90;
+        const sy = ((i * 79 + globalTime * 96) % (WORLD_H + 60)) - 30;
         targetCtx.beginPath();
         targetCtx.moveTo(sx, sy);
-        targetCtx.lineTo(sx - wind.dirX * (45 + wind.strength * 55), sy - wind.dirY * (18 + wind.strength * 20));
+        targetCtx.lineTo(sx - wind.dirX * (38 + wind.strength * 46), sy - wind.dirY * (14 + wind.strength * 18));
         targetCtx.stroke();
       }
       targetCtx.restore();
     }
 
-    // Multi-layer blowing snowflakes
     targetCtx.save();
     for (const s of snow) {
       targetCtx.fillStyle = `rgba(232, 246, 255, ${s.alpha})`;
       if (wind.strength > 0.45 && s.depth >= 1) {
         targetCtx.beginPath();
         targetCtx.moveTo(s.x, s.y);
-        targetCtx.lineTo(s.x - wind.dirX * (7 + wind.strength * 9), s.y - wind.dirY * 4);
+        targetCtx.lineTo(s.x - wind.dirX * (6 + wind.strength * 8), s.y - wind.dirY * 3.5);
         targetCtx.strokeStyle = `rgba(232, 246, 255, ${(s.alpha * 0.85).toFixed(3)})`;
         targetCtx.lineWidth = s.r * 0.9;
         targetCtx.stroke();
@@ -1626,12 +1595,9 @@
   }
 
   function render() {
-    // Full-bleed dark polar night background (eliminates letterbox seams)
-    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-    ctx.fillStyle = '#0c1828';
-    ctx.fillRect(0, 0, view.cssW, view.cssH);
+    // Draw directly in exact 960x540 logical units scaled smoothly into backing buffer
+    ctx.setTransform(view.scaleX, 0, 0, view.scaleY, 0, 0);
 
-    // Optional micro screen-shake
     let sx = 0;
     let sy = 0;
     if (shakeTime > 0) {
@@ -1641,15 +1607,13 @@
     }
 
     ctx.save();
-    ctx.translate(view.offsetX + sx, view.offsetY + sy);
-    ctx.scale(view.scale, view.scale);
+    ctx.translate(sx, sy);
 
-    // Ground
     ctx.drawImage(terrainCanvas, 0, 0);
     drawWarmthGlow(ctx);
     drawFootprints(ctx);
+    drawPointerReticle(ctx);
 
-    // Depth-sorted world entities (camp props, campfire, items, explorer)
     const drawables = [];
     drawables.push({ y: CAMP_Y, draw: () => drawCampfire(ctx) });
     for (const ob of obstacles) {
@@ -1665,13 +1629,11 @@
     drawTossedLogs(ctx);
     drawParticles(ctx);
 
-    // Framing pine ring drawn above edges
     for (const p of pines) drawPine(ctx, p);
 
-    // Atmospheric blizzard veil
     if (wind.strength > 0.05) {
       ctx.fillStyle = `rgba(175, 220, 250, ${(wind.strength * 0.1).toFixed(3)})`;
-      ctx.fillRect(-120, -120, WORLD_W + 240, WORLD_H + 240);
+      ctx.fillRect(0, 0, WORLD_W, WORLD_H);
     }
 
     drawSnowAndWind(ctx);
@@ -1680,31 +1642,54 @@
     ctx.restore();
   }
 
-  // Responsive viewport sizing (keeps full single-screen playfield visible)
+  // Fit the 960x540 (16:9) logical canvas strictly inside the flexible stage slot
   function resize() {
-    view.cssW = window.innerWidth;
-    view.cssH = window.innerHeight;
+    const stageStyle = window.getComputedStyle ? window.getComputedStyle(stage) : null;
+    const padX = stageStyle
+      ? (Number.parseFloat(stageStyle.paddingLeft) || 0) + (Number.parseFloat(stageStyle.paddingRight) || 0)
+      : 32;
+    const padY = stageStyle
+      ? (Number.parseFloat(stageStyle.paddingTop) || 0) + (Number.parseFloat(stageStyle.paddingBottom) || 0)
+      : 24;
+
+    const stageW = stage.clientWidth || window.innerWidth;
+    const stageH = stage.clientHeight || window.innerHeight;
+    const availW = Math.max(160, stageW - padX - 2);
+    const availH = Math.max(90, stageH - padY - 2);
+
+    const scale = Math.min(availW / WORLD_W, availH / WORLD_H);
+    const cssW = Math.max(160, Math.floor(WORLD_W * scale));
+    const cssH = Math.max(90, Math.floor(WORLD_H * scale));
+
+    view.cssW = cssW;
+    view.cssH = cssH;
     view.dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    canvas.width = Math.max(1, Math.floor(view.cssW * view.dpr));
-    canvas.height = Math.max(1, Math.floor(view.cssH * view.dpr));
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+    if (canvasFrame) {
+      canvasFrame.style.width = `${cssW}px`;
+      canvasFrame.style.height = `${cssH}px`;
+    }
 
-    const padX = view.cssW > 860 ? 18 : 6;
-    const padY = view.cssH > 600 ? 14 : 6;
-    const scaleX = (view.cssW - padX * 2) / WORLD_W;
-    const scaleY = (view.cssH - padY * 2) / WORLD_H;
-    view.scale = Math.max(0.25, Math.min(scaleX, scaleY));
-    view.offsetX = (view.cssW - WORLD_W * view.scale) * 0.5;
-    view.offsetY = (view.cssH - WORLD_H * view.scale) * 0.5;
+    canvas.width = Math.max(1, Math.round(cssW * view.dpr));
+    canvas.height = Math.max(1, Math.round(cssH * view.dpr));
+
+    view.scaleX = canvas.width / WORLD_W;
+    view.scaleY = canvas.height / WORLD_H;
   }
 
+  // Map pointer coordinates strictly through the canvas bounding rectangle into 960x540 space
   function screenToWorld(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const lx = clientX - rect.left;
-    const ly = clientY - rect.top;
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      return { x: CAMP_X, y: CAMP_Y };
+    }
+    const x = ((clientX - rect.left) / rect.width) * WORLD_W;
+    const y = ((clientY - rect.top) / rect.height) * WORLD_H;
     return {
-      x: (lx - view.offsetX) / view.scale,
-      y: (ly - view.offsetY) / view.scale,
+      x: Math.max(0, Math.min(WORLD_W, x)),
+      y: Math.max(0, Math.min(WORLD_H, y)),
     };
   }
 
@@ -1719,6 +1704,13 @@
       audio.muted = !audio.muted;
       muteIconOn.classList.toggle('hidden', audio.muted);
       muteIconOff.classList.toggle('hidden', !audio.muted);
+      return;
+    }
+
+    if (e.code === 'KeyR') {
+      if (mode === 'playing' || mode === 'paused' || mode === 'gameover') {
+        startGame();
+      }
       return;
     }
 
@@ -1749,19 +1741,37 @@
   });
 
   canvas.addEventListener('pointerdown', (e) => {
+    const wp = screenToWorld(e.clientX, e.clientY);
+    pointer.worldX = wp.x;
+    pointer.worldY = wp.y;
+    updatePointerReadout(wp.x, wp.y);
     if (mode !== 'playing') return;
     audio.unlock();
     pointer.active = true;
-    const wp = screenToWorld(e.clientX, e.clientY);
-    pointer.worldX = wp.x;
-    pointer.worldY = wp.y;
+  });
+
+  canvas.addEventListener('pointerleave', () => {
+    pointer.hovering = false;
+    if (!pointer.active) updatePointerReadout(null, null);
   });
 
   window.addEventListener('pointermove', (e) => {
-    if (!pointer.active) return;
-    const wp = screenToWorld(e.clientX, e.clientY);
-    pointer.worldX = wp.x;
-    pointer.worldY = wp.y;
+    const rect = canvas.getBoundingClientRect();
+    const inside =
+      e.clientX >= rect.left &&
+      e.clientX <= rect.right &&
+      e.clientY >= rect.top &&
+      e.clientY <= rect.bottom;
+    if (pointer.active || inside) {
+      const wp = screenToWorld(e.clientX, e.clientY);
+      pointer.worldX = wp.x;
+      pointer.worldY = wp.y;
+      pointer.hovering = inside;
+      updatePointerReadout(wp.x, wp.y);
+    } else if (pointer.hovering) {
+      pointer.hovering = false;
+      updatePointerReadout(null, null);
+    }
   });
 
   window.addEventListener('pointerup', () => {
@@ -1770,6 +1780,7 @@
 
   startBtn.addEventListener('click', startGame);
   restartBtn.addEventListener('click', startGame);
+  retryBarBtn.addEventListener('click', startGame);
   pauseBtn.addEventListener('click', togglePause);
   resumeBtn.addEventListener('click', togglePause);
   pauseRestartBtn.addEventListener('click', startGame);
@@ -1797,7 +1808,6 @@
       if (mode === 'playing') {
         updatePlaying(dt);
       } else {
-        // Gentle idle warmth shimmer on menu / gameover
         coldVignette.style.opacity = mode === 'gameover' ? '0.68' : '0.08';
       }
     }
@@ -1806,13 +1816,11 @@
     rafId = window.requestAnimationFrame(loop);
   }
 
-  // Boot
   initSnow();
   resetWorld('menu');
   resize();
   rafId = window.requestAnimationFrame(loop);
 
-  // Clean up only if page unloads
   window.addEventListener('pagehide', () => {
     if (rafId) {
       window.cancelAnimationFrame(rafId);
