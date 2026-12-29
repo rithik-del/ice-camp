@@ -42,6 +42,7 @@
   const fireValue = document.getElementById('fireValue');
   const fuelCount = document.getElementById('fuelCount');
   const supplyCount = document.getElementById('supplyCount');
+  const goalValue = document.getElementById('goalValue');
   const timeValue = document.getElementById('timeValue');
   const scoreValue = document.getElementById('scoreValue');
   const windBadge = document.getElementById('windBadge');
@@ -576,6 +577,7 @@
   // Game & tutorial state
   let bestScore = loadBestScore();
   let mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
+  let hudFrozen = false;
   let elapsed = 0;
   let stormTime = 0;
   let globalTime = 0;
@@ -1024,6 +1026,7 @@
 
   function resetWorld(nextMode) {
     mode = nextMode;
+    hudFrozen = false;
     elapsed = 0;
     stormTime = 0;
     score = 0;
@@ -1093,6 +1096,8 @@
   }
 
   function updateHud() {
+    if (hudFrozen) return;
+
     const heatRounded = Math.round(heat);
     const fireRounded = Math.round(fireFuel);
 
@@ -1106,6 +1111,10 @@
 
     fuelCount.textContent = `${player.carrying.length}/${MAX_FUEL_CARRY}`;
     supplyCount.textContent = String(suppliesCollected);
+    if (goalValue) {
+      const goalDone = tutorial.active ? Math.max(0, tutorial.step - 1) : 3;
+      goalValue.textContent = tutorial.active ? `${goalDone}/3` : '3/3';
+    }
     timeValue.textContent = formatTime(elapsed);
     scoreValue.textContent = String(Math.floor(score));
 
@@ -1185,6 +1194,7 @@
     audio.gameOver();
     syncOverlays();
     updateHud();
+    hudFrozen = true;
   }
 
   function isPlayerSheltered() {
