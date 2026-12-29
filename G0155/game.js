@@ -1710,6 +1710,11 @@
       }
     }
 
+    if (currentLevel === 2 && suppliesCollected >= 3 && fireFuel >= 40 && heat >= 30) {
+      winGame('You adapted Ice Camp to survive the frost squalls, maintain heat, and secure 3 supplies.');
+      return;
+    }
+
     if (heat <= 0) {
       endGame(
         fireFuel <= 0.5
