@@ -63,6 +63,7 @@
   const muteIconOff = document.getElementById('muteIconOff');
 
   const endKicker = document.getElementById('endKicker');
+  const gameOverHeading = document.getElementById('gameOverHeading');
   const endReason = document.getElementById('endReason');
   const endTime = document.getElementById('endTime');
   const endSupplies = document.getElementById('endSupplies');
@@ -765,19 +766,11 @@
     if (!tutorial.active) return;
     tutorial.active = false;
     tutorial.step = 0;
-    stormTime = 0;
-    wind.phase = 'calm';
-    wind.timer = 15;
     score += 100;
     audio.tutorialDone();
     burst(player.x, player.y, 18, '#ffd97d', 36, 128, 0.34, 0.72, 3.2);
     addPopup(CAMP_X, CAMP_Y - 58, 'CAMP READY · +100', '#ffe69e');
-
-    spawnDynamicItem('wood');
-    spawnDynamicItem('wood');
-    spawnDynamicItem('coal');
-    spawnDynamicItem('supply');
-    spawnTimer = 2.6;
+    winGame('You mastered Ice Camp: gathered fuel, stoked the hearth, and secured supplies in freezing conditions.');
   }
 
   // Exact single-path idempotent collectible resolver (marks collectedIds ONCE)
@@ -1175,6 +1168,29 @@
     }
   }
 
+  function winGame(reason) {
+    mode = 'gameover';
+    clearHeldInputs();
+    const finalScore = Math.floor(score);
+    if (finalScore > bestScore) {
+      bestScore = finalScore;
+      saveBestScore(bestScore);
+    }
+
+    endKicker.textContent = 'LEVEL 1 COMPLETE';
+    endKicker.classList.remove('kicker-cold');
+    if (gameOverHeading) gameOverHeading.textContent = 'Ice Camp Mastered';
+    endReason.textContent = reason;
+    endTime.textContent = formatTime(elapsed);
+    endSupplies.textContent = String(suppliesCollected);
+    endScore.textContent = String(finalScore);
+    endBest.textContent = String(bestScore);
+
+    syncOverlays();
+    updateHud();
+    hudFrozen = true;
+  }
+
   function endGame(reason) {
     mode = 'gameover';
     clearHeldInputs();
@@ -1185,6 +1201,8 @@
     }
 
     endKicker.textContent = fireFuel <= 0.5 ? 'CAMPFIRE EXTINGUISHED' : 'BODY HEAT LOST';
+    endKicker.classList.add('kicker-cold');
+    if (gameOverHeading) gameOverHeading.textContent = 'Frozen in the Dark';
     endReason.textContent = reason;
     endTime.textContent = formatTime(elapsed);
     endSupplies.textContent = String(suppliesCollected);
