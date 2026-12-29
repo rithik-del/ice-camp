@@ -28,6 +28,9 @@
     mute: { keys: ['M'], pointer: 'Mute button' },
   });
 
+  const prefersReducedMotion =
+    typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   // DOM references
   const stage = document.getElementById('stage');
   const canvasFrame = document.getElementById('canvasFrame');
@@ -704,6 +707,7 @@
   }
 
   function triggerShake(amp, duration) {
+    if (prefersReducedMotion) return;
     shakeAmp = Math.max(shakeAmp, amp);
     shakeTime = Math.max(shakeTime, duration);
   }
@@ -894,7 +898,8 @@
     const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
     if (distToFire > STOKE_REACH) return false;
     if (player.carrying.length <= 0) {
-      addPopup(CAMP_X, CAMP_Y - 38, 'NEED FUEL', '#ffd2a1');
+      addPopup(CAMP_X, CAMP_Y - 38, 'NEED FUEL', '#ff7b7b');
+      audio.tone(120, 88, 0.14, 'sawtooth', 0.045);
       return false;
     }
     if (player.tossCooldown > 0) return false;
