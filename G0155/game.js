@@ -56,6 +56,7 @@
   const pauseBtn = document.getElementById('pauseBtn');
   const resumeBtn = document.getElementById('resumeBtn');
   const pauseRestartBtn = document.getElementById('pauseRestartBtn');
+  const nextLevelBtn = document.getElementById('nextLevelBtn');
   const restartBtn = document.getElementById('restartBtn');
   const retryBarBtn = document.getElementById('retryBarBtn');
   const muteBtn = document.getElementById('muteBtn');
@@ -577,6 +578,7 @@
 
   // Game & tutorial state
   let bestScore = loadBestScore();
+  let currentLevel = 1; // 1 | 2
   let mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
   let hudFrozen = false;
   let elapsed = 0;
@@ -939,11 +941,16 @@
     const source = payload.source || 'keyboard';
 
     if (action === 'start') {
-      startGame();
+      currentLevel = 1;
+      startGame(1);
+      return true;
+    }
+    if (action === 'nextLevel') {
+      startGame(2);
       return true;
     }
     if (action === 'retry') {
-      startGame();
+      startGame(currentLevel);
       return true;
     }
     if (action === 'pause') {
@@ -1017,7 +1024,8 @@
     return false;
   }
 
-  function resetWorld(nextMode) {
+  function resetWorld(nextMode, level = currentLevel) {
+    currentLevel = level === 2 ? 2 : 1;
     mode = nextMode;
     hudFrozen = false;
     elapsed = 0;
@@ -1025,7 +1033,7 @@
     score = 0;
     suppliesCollected = 0;
     heat = 100;
-    fireFuel = 85;
+    fireFuel = currentLevel === 2 ? 75 : 85;
     shieldTimer = 0;
     sheltered = false;
     shakeTime = 0;
@@ -1033,11 +1041,11 @@
     lastActionInfo = null;
 
     wind.phase = 'calm';
-    wind.timer = 15;
+    wind.timer = currentLevel === 2 ? 6 : 15;
     wind.strength = 0;
 
-    tutorial.active = true;
-    tutorial.step = 1;
+    tutorial.active = currentLevel === 1;
+    tutorial.step = currentLevel === 1 ? 1 : 0;
 
     player.x = CAMP_X - 78;
     player.y = CAMP_Y + 22;
@@ -1057,6 +1065,16 @@
     clearHeldInputs();
     resetInteractiveParts();
 
+    if (currentLevel === 2) {
+      // Level 2 rearranged camp layout: reposition collectibles & spawn initial dynamic items
+      const wood = getPart('wood_cache');
+      const crate = getPart('supply_crate');
+      const coal = getPart('coal_seam');
+      if (wood) { wood.x = 200; wood.y = 148; }
+      if (crate) { crate.x = 760; crate.y = 412; }
+      if (coal) { coal.x = 740; coal.y = 146; }
+    }
+
     dynamicItems = [];
     nextDynamicId = 1;
     particles = [];
@@ -1064,6 +1082,12 @@
     popups = [];
     tossedLogs = [];
     spawnTimer = 2.4;
+
+    if (currentLevel === 2) {
+      spawnDynamicItem('wood');
+      spawnDynamicItem('supply');
+      spawnDynamicItem('flare');
+    }
 
     syncOverlays();
     updateHud();
@@ -1149,9 +1173,9 @@
     pointerReadout.textContent = `${Math.round(worldX)}, ${Math.round(worldY)}`;
   }
 
-  function startGame() {
+  function startGame(level = currentLevel) {
     audio.unlock();
-    resetWorld('playing');
+    resetWorld('playing', level);
     audio.stoke();
   }
 
@@ -1180,6 +1204,7 @@
     endKicker.textContent = 'LEVEL 1 COMPLETE';
     endKicker.classList.remove('kicker-cold');
     if (gameOverHeading) gameOverHeading.textContent = 'Ice Camp Mastered';
+    if (nextLevelBtn) nextLevelBtn.classList.toggle('hidden', currentLevel !== 1);
     endReason.textContent = reason;
     endTime.textContent = formatTime(elapsed);
     endSupplies.textContent = String(suppliesCollected);
@@ -1203,6 +1228,7 @@
     endKicker.textContent = fireFuel <= 0.5 ? 'CAMPFIRE EXTINGUISHED' : 'BODY HEAT LOST';
     endKicker.classList.add('kicker-cold');
     if (gameOverHeading) gameOverHeading.textContent = 'Frozen in the Dark';
+    if (nextLevelBtn) nextLevelBtn.classList.add('hidden');
     endReason.textContent = reason;
     endTime.textContent = formatTime(elapsed);
     endSupplies.textContent = String(suppliesCollected);
@@ -2875,6 +2901,7 @@
   });
 
   startBtn.addEventListener('click', () => dispatchAction('start', { source: 'pointer' }));
+  if (nextLevelBtn) nextLevelBtn.addEventListener('click', () => dispatchAction('nextLevel', { source: 'pointer' }));
   restartBtn.addEventListener('click', () => dispatchAction('retry', { source: 'pointer' }));
   retryBarBtn.addEventListener('click', () => dispatchAction('retry', { source: 'pointer' }));
   pauseBtn.addEventListener('click', () => dispatchAction('pause', { source: 'pointer' }));
