@@ -520,6 +520,10 @@ h2 {
   font-weight: 600;
 }
 
+.bind {
+  white-space: nowrap;
+}
+
 kbd {
   display: inline-block;
   padding: 1px 5px;
@@ -608,6 +612,7 @@ kbd {
   }
 
   .goal-note,
+  .bind-opt,
   .sep:last-of-type {
     display: none;
   }

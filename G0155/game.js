@@ -13,7 +13,20 @@
     maxY: WORLD_H - 62,
   };
   const MAX_FUEL_CARRY = 4;
+  const INTERACT_REACH = 58; // Shared range for both keyboard (E/Space) and pointer click actions
+  const STOKE_REACH = 86;
   const BEST_KEY = 'g0155_ice_camp_best';
+
+  // Canonical control bindings mapped to shared actions
+  const CONTROL_BINDINGS = Object.freeze({
+    move: { keys: ['WASD', 'Arrows'], pointer: 'Drag on canvas' },
+    interact: { keys: ['E', 'Space'], pointer: 'Click object' },
+    stoke: { keys: ['F'], pointer: 'Click campfire' },
+    sprint: { keys: ['Shift'], pointer: '—' },
+    pause: { keys: ['P', 'Esc'], pointer: 'Pause button' },
+    retry: { keys: ['R'], pointer: 'Retry button' },
+    mute: { keys: ['M'], pointer: 'Mute button' },
+  });
 
   // DOM references
   const stage = document.getElementById('stage');
@@ -55,7 +68,6 @@
   const endScore = document.getElementById('endScore');
   const endBest = document.getElementById('endBest');
 
-  // Fitted canvas display metrics (backing pixels scale crisp while world stays 960x540)
   const view = {
     cssW: WORLD_W,
     cssH: WORLD_H,
@@ -180,8 +192,7 @@
     return { rx: part.shape.w * 0.5, ry: part.shape.h * 0.5 };
   }
 
-  // Exact point-vs-shape hit test used for pointer hover/selection
-  function hitTestPart(part, px, py, pad = 6) {
+  function hitTestPart(part, px, py, pad = 8) {
     const dx = px - part.x;
     const dy = py - part.y;
     if (part.shape.type === 'circle') {
@@ -190,7 +201,6 @@
     return Math.abs(dx) <= part.shape.w * 0.5 + pad && Math.abs(dy) <= part.shape.h * 0.5 + pad;
   }
 
-  // Distance from point to part perimeter for proximity interaction
   function distToPart(part, px, py) {
     const dx = Math.abs(px - part.x);
     const dy = Math.abs(py - part.y);
@@ -202,8 +212,10 @@
     return Math.hypot(cx, cy);
   }
 
-  // Canonical opening arrangement of EVERY interactive object needed to maintain heat & collect supplies.
-  // Each object carries explicit position, shape, state ('idle' | 'selected' | 'complete'), and immutable resetValue.
+  // Single authoritative set recording EVERY collectible ID already collected (guaranteed collect-once)
+  const collectedIds = new Set();
+
+  // Canonical opening arrangement of interactive objects (explicit position, shape, state, resetValue)
   const OPENING_PARTS = Object.freeze([
     {
       id: 'wood_cache',
@@ -304,8 +316,9 @@
       x: def.resetValue.x,
       y: def.resetValue.y,
       shape: cloneShape(def.resetValue.shape),
-      state: def.resetValue.state, // 'idle' | 'selected' | 'complete'
-      selectedBy: 'none', // 'none' | 'pointer' | 'proximity'
+      state: def.resetValue.state,
+      selectedBy: 'none',
+      collected: false,
       bob: def.resetValue.x * 0.03 + def.resetValue.y * 0.02,
       completedAt: def.resetValue.completedAt,
       stokedTimer: def.resetValue.stokedTimer,
@@ -325,7 +338,7 @@
     return interactiveParts.find((p) => p.id === id) || null;
   }
 
-  // Tactical windbreak layout tuned for the 960x540 playfield (low-contrast slate/muted tones)
+  // Static terrain & camp props
   const obstacles = [
     { kind: 'tent', x: 256, y: 196, r: 38, shelter: true, angle: -0.22 },
     { kind: 'rock', x: 708, y: 180, r: 26, shelter: true },
@@ -334,7 +347,6 @@
     { kind: 'rock', x: 480, y: 108, r: 20, shelter: true },
   ];
 
-  // Decorative camp storytelling props (non-blocking background silhouettes)
   const sledProp = { x: 184, y: 244, angle: 0.34 };
   const flagStakes = [
     { x: 106, y: 112, phase: 0.2 },
@@ -343,7 +355,6 @@
     { x: 846, y: 442, phase: 4.1 },
   ];
 
-  // Perimeter pines framing all four sides of the 960x540 clearing (cool desaturated background)
   const pines = [];
   (function buildPines() {
     const rng = createRng(1552026);
@@ -362,7 +373,6 @@
     }
   })();
 
-  // Offscreen original Ice Camp scene canvas (cool muted background layer for strong figure-ground contrast)
   const terrainCanvas = document.createElement('canvas');
   terrainCanvas.width = WORLD_W;
   terrainCanvas.height = WORLD_H;
@@ -379,7 +389,6 @@
     tctx.fillStyle = bg;
     tctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
-    // Distant glacial ridge silhouette tucked along top horizon band
     tctx.save();
     tctx.fillStyle = 'rgba(13, 27, 42, 0.52)';
     tctx.beginPath();
@@ -399,7 +408,6 @@
     tctx.fill();
     tctx.restore();
 
-    // Frozen glacial ice patches
     const icePatches = [
       { x: 758, y: 120, rx: 112, ry: 52, rot: -0.18 },
       { x: 162, y: 422, rx: 98, ry: 44, rot: 0.22 },
@@ -408,17 +416,14 @@
       tctx.save();
       tctx.translate(ip.x, ip.y);
       tctx.rotate(ip.rot);
-
       tctx.fillStyle = 'rgba(72, 114, 146, 0.16)';
       tctx.beginPath();
       tctx.ellipse(0, 0, ip.rx, ip.ry, 0, 0, Math.PI * 2);
       tctx.fill();
-
       tctx.fillStyle = 'rgba(165, 210, 240, 0.08)';
       tctx.beginPath();
       tctx.ellipse(-18, -10, ip.rx * 0.56, ip.ry * 0.22, -0.08, 0, Math.PI * 2);
       tctx.fill();
-
       tctx.strokeStyle = 'rgba(190, 224, 245, 0.12)';
       tctx.lineWidth = 1;
       tctx.beginPath();
@@ -428,27 +433,22 @@
       tctx.moveTo(-4, 6);
       tctx.lineTo(14, ip.ry * 0.44);
       tctx.stroke();
-
       tctx.restore();
     }
 
-    // Wind-carved sastrugi snow drifts
     for (let i = 0; i < 22; i++) {
       const dx = rng() * WORLD_W;
       const dy = rng() * WORLD_H;
       const rx = 68 + rng() * 138;
       const ry = 16 + rng() * 34;
       const rot = -0.22 + (rng() - 0.5) * 0.14;
-
       tctx.save();
       tctx.translate(dx, dy);
       tctx.rotate(rot);
-
       tctx.fillStyle = 'rgba(168, 206, 236, 0.045)';
       tctx.beginPath();
       tctx.ellipse(0, -3, rx, ry, 0, 0, Math.PI * 2);
       tctx.fill();
-
       tctx.fillStyle = 'rgba(7, 15, 26, 0.14)';
       tctx.beginPath();
       tctx.ellipse(5, 6, rx * 0.9, ry * 0.72, 0, 0, Math.PI * 2);
@@ -456,7 +456,6 @@
       tctx.restore();
     }
 
-    // Trodden expedition footpaths connecting hearth to the opening interactive objects
     const trails = [
       [CAMP_X - 28, CAMP_Y - 14, 280, 220],
       [CAMP_X - 30, CAMP_Y + 12, 304, 316],
@@ -475,7 +474,6 @@
     }
     tctx.restore();
 
-    // Packed snow clearing around campfire hearth
     tctx.save();
     tctx.translate(CAMP_X, CAMP_Y);
     const pad = tctx.createRadialGradient(0, 0, 20, 0, 0, 108);
@@ -488,7 +486,6 @@
     tctx.fill();
     tctx.restore();
 
-    // Frost sparkle specks
     for (let i = 0; i < 185; i++) {
       const sx = rng() * WORLD_W;
       const sy = rng() * WORLD_H;
@@ -500,7 +497,6 @@
       tctx.fill();
     }
 
-    // Playable perimeter trail inside the pine ring
     tctx.save();
     tctx.strokeStyle = 'rgba(155, 196, 228, 0.14)';
     tctx.lineWidth = 1.6;
@@ -516,7 +512,6 @@
     tctx.stroke();
     tctx.restore();
 
-    // Corner survey brackets marking all 4 corners of the 960x540 playfield
     tctx.save();
     const padC = 14;
     const arm = 16;
@@ -541,7 +536,6 @@
 
   buildTerrain();
 
-  // Snowflakes
   const snow = [];
   function initSnow() {
     snow.length = 0;
@@ -560,20 +554,30 @@
     }
   }
 
-  // Input state
+  // Unified input state (cleared completely on blur / visibility hidden)
   const keys = new Set();
   const pointer = {
     active: false,
     hovering: false,
     worldX: CAMP_X,
     worldY: CAMP_Y,
+    pendingTargetId: null,
   };
+
+  function clearHeldInputs() {
+    keys.clear();
+    pointer.active = false;
+    pointer.hovering = false;
+    pointer.pendingTargetId = null;
+    player.vx = 0;
+    player.vy = 0;
+  }
 
   // Game & tutorial state
   let bestScore = loadBestScore();
   let mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'gameover'
   let elapsed = 0;
-  let stormTime = 0; // Only advances after tutorial finishes so later hazards stay inactive
+  let stormTime = 0;
   let globalTime = 0;
   let score = 0;
   let suppliesCollected = 0;
@@ -583,15 +587,15 @@
   let sheltered = false;
   let shakeTime = 0;
   let shakeAmp = 0;
+  let lastActionInfo = null;
 
-  // Structured 3-step tutorial (wood_cache -> hearth -> supply_crate)
   const tutorial = {
     active: true,
     step: 1, // 1: wood_cache | 2: hearth | 3: supply_crate | 0: complete
   };
 
   const wind = {
-    phase: 'calm', // 'calm' | 'warn' | 'gust'
+    phase: 'calm',
     timer: 15,
     strength: 0,
     dirX: 0.94,
@@ -622,9 +626,8 @@
     }
   }
 
-  // Dynamic post-tutorial pickups (spawned after the opening camp arrangement is completed)
   let dynamicItems = [];
-  let nextItemId = 1;
+  let nextDynamicId = 1;
   let particles = [];
   let footprints = [];
   let popups = [];
@@ -743,7 +746,7 @@
       if (blocked) continue;
 
       dynamicItems.push({
-        id: nextItemId++,
+        id: `dyn_${kind}_${nextDynamicId++}`,
         kind,
         x,
         y,
@@ -775,7 +778,250 @@
     spawnTimer = 2.6;
   }
 
-  // Exact full reset reproducing the opening Ice Camp arrangement from immutable resetValue records
+  // Exact single-path idempotent collectible resolver (marks collectedIds ONCE)
+  function collectById(targetId, source = 'keyboard') {
+    if (!targetId || collectedIds.has(targetId)) {
+      return false; // Already collected once — guaranteed no duplicate rewards
+    }
+
+    // Check opening interactiveParts first
+    const part = getPart(targetId);
+    if (part && part.kind !== 'hearth') {
+      if (part.collected || part.state === 'complete') return false;
+
+      if ((part.kind === 'wood' || part.kind === 'coal') && player.carrying.length >= MAX_FUEL_CARRY) {
+        if (part.fullHintCooldown === undefined || elapsed > part.fullHintCooldown) {
+          addPopup(player.x, player.y - 26, 'PACK FULL', '#ffd2a1');
+          part.fullHintCooldown = elapsed + 1.2;
+        }
+        return false;
+      }
+
+      collectedIds.add(part.id);
+      part.collected = true;
+      part.state = 'complete';
+      part.selectedBy = 'none';
+      part.completedAt = elapsed;
+
+      if (part.kind === 'wood') {
+        player.carrying.push('wood');
+        score += 10;
+        audio.pickup('wood');
+        burst(part.x, part.y, 8, '#f2b874', 28, 82, 0.24, 0.46, 2.7);
+        addPopup(part.x, part.y - 16, '+WOOD', '#ffe0b3');
+        if (tutorial.active && tutorial.step === 1) tutorial.step = 2;
+      } else if (part.kind === 'coal') {
+        player.carrying.push('coal');
+        score += 20;
+        audio.pickup('coal');
+        burst(part.x, part.y, 10, '#ffb357', 30, 88, 0.26, 0.5, 2.8);
+        addPopup(part.x, part.y - 16, '+COAL', '#ffd294');
+      } else if (part.kind === 'supply') {
+        suppliesCollected += 1;
+        heat = Math.min(100, heat + 14);
+        player.stamina = 100;
+        score += 75;
+        audio.pickup('supply');
+        burst(part.x, part.y, 12, '#62f0df', 30, 102, 0.28, 0.54, 2.9);
+        addPopup(part.x, part.y - 16, '+14 HEAT · +75', '#8afff0');
+        if (tutorial.active && tutorial.step === 3) finishTutorial();
+      } else if (part.kind === 'lantern') {
+        heat = Math.min(100, heat + 8);
+        score += 25;
+        audio.pickup('lantern');
+        burst(part.x, part.y, 10, '#ffd97d', 22, 74, 0.28, 0.56, 2.8);
+        addPopup(part.x, part.y - 18, 'SHELTER LIT', '#ffe8a8');
+      }
+
+      lastActionInfo = { action: 'interact', targetId: part.id, source };
+      updateHud();
+      return true;
+    }
+
+    // Check dynamic post-tutorial pickups
+    const idx = dynamicItems.findIndex((it) => it.id === targetId);
+    if (idx === -1) return false;
+    const it = dynamicItems[idx];
+
+    if ((it.kind === 'wood' || it.kind === 'coal') && player.carrying.length >= MAX_FUEL_CARRY) {
+      if (it.fullHintCooldown === undefined || elapsed > it.fullHintCooldown) {
+        addPopup(player.x, player.y - 26, 'PACK FULL', '#ffd2a1');
+        it.fullHintCooldown = elapsed + 1.2;
+      }
+      return false;
+    }
+
+    collectedIds.add(it.id);
+    dynamicItems.splice(idx, 1);
+
+    if (it.kind === 'wood' || it.kind === 'coal') {
+      player.carrying.push(it.kind);
+      score += it.kind === 'coal' ? 20 : 10;
+      audio.pickup(it.kind);
+      burst(it.x, it.y, 8, it.kind === 'coal' ? '#ffb357' : '#f2b874', 28, 82, 0.24, 0.46, 2.7);
+      addPopup(it.x, it.y - 12, it.kind === 'coal' ? '+COAL' : '+WOOD', '#ffe0b3');
+    } else if (it.kind === 'supply') {
+      suppliesCollected += 1;
+      heat = Math.min(100, heat + 14);
+      player.stamina = 100;
+      score += 75;
+      audio.pickup('supply');
+      burst(it.x, it.y, 12, '#62f0df', 30, 102, 0.28, 0.54, 2.9);
+      addPopup(it.x, it.y - 12, '+14 HEAT · +75', '#8afff0');
+    } else if (it.kind === 'flare') {
+      heat = Math.min(100, heat + 24);
+      shieldTimer = Math.max(shieldTimer, 5.5);
+      score += 100;
+      audio.pickup('flare');
+      burst(it.x, it.y, 15, '#ff99b8', 36, 120, 0.3, 0.6, 3.1);
+      addPopup(it.x, it.y - 12, 'WARMTH SHIELD!', '#ffd6e2');
+    }
+
+    lastActionInfo = { action: 'interact', targetId: it.id, source };
+    updateHud();
+    return true;
+  }
+
+  // Shared campfire stoke action (both keyboard F/E/Space and clicking hearth invoke this exact code path)
+  function performStoke(source = 'keyboard') {
+    const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
+    if (distToFire > STOKE_REACH) return false;
+    if (player.carrying.length <= 0) {
+      addPopup(CAMP_X, CAMP_Y - 38, 'NEED FUEL', '#ffd2a1');
+      return false;
+    }
+    if (player.tossCooldown > 0) return false;
+
+    const nextFuel = player.carrying.shift();
+    player.tossCooldown = 0.22;
+    tossedLogs.push({
+      kind: nextFuel,
+      startX: player.x,
+      startY: player.y - 5,
+      t: 0,
+      dur: 0.24,
+    });
+    lastActionInfo = { action: 'stoke', targetId: 'hearth', source };
+    updateHud();
+    return true;
+  }
+
+  // Find closest reachable collectible or hearth for keyboard Interact (E / Space)
+  function findNearestInteractTarget() {
+    let best = null;
+    let bestDist = Infinity;
+
+    for (const part of interactiveParts) {
+      if (part.kind === 'hearth') continue;
+      if (part.collected || collectedIds.has(part.id)) continue;
+      const d = distToPart(part, player.x, player.y);
+      if (d <= INTERACT_REACH && d < bestDist) {
+        best = { id: part.id, kind: part.kind, x: part.x, y: part.y, isPart: true };
+        bestDist = d;
+      }
+    }
+
+    for (const it of dynamicItems) {
+      if (collectedIds.has(it.id)) continue;
+      const d = Math.hypot(player.x - it.x, player.y - it.y) - it.r;
+      if (d <= INTERACT_REACH && d < bestDist) {
+        best = { id: it.id, kind: it.kind, x: it.x, y: it.y, isPart: false };
+        bestDist = d;
+      }
+    }
+
+    if (best) return best;
+
+    const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
+    if (distToFire <= STOKE_REACH && player.carrying.length > 0) {
+      return { id: 'hearth', kind: 'hearth', x: CAMP_X, y: CAMP_Y, isPart: true };
+    }
+    return null;
+  }
+
+  // Single unified action dispatcher — keyboard and pointer ALWAYS map to these exact same actions
+  function dispatchAction(action, payload = {}) {
+    const source = payload.source || 'keyboard';
+
+    if (action === 'start') {
+      startGame();
+      return true;
+    }
+    if (action === 'retry') {
+      startGame();
+      return true;
+    }
+    if (action === 'pause') {
+      togglePause();
+      return true;
+    }
+    if (action === 'mute') {
+      audio.unlock();
+      audio.muted = !audio.muted;
+      muteIconOn.classList.toggle('hidden', audio.muted);
+      muteIconOff.classList.toggle('hidden', !audio.muted);
+      return true;
+    }
+
+    if (mode !== 'playing') return false;
+
+    if (action === 'stoke') {
+      return performStoke(source);
+    }
+
+    if (action === 'interact') {
+      const explicitId = payload.targetId || null;
+
+      if (explicitId === 'hearth') {
+        return performStoke(source);
+      }
+
+      if (explicitId) {
+        const part = getPart(explicitId);
+        if (part) {
+          if (part.collected || collectedIds.has(part.id)) return false;
+          if (distToPart(part, player.x, player.y) <= INTERACT_REACH) {
+            return collectById(part.id, source);
+          }
+          // Out of reach on pointer click: guide explorer to it and interact once on arrival
+          if (source === 'pointer') {
+            pointer.pendingTargetId = part.id;
+            pointer.worldX = part.x;
+            pointer.worldY = part.y;
+            pointer.active = true;
+          }
+          return false;
+        }
+
+        const dyn = dynamicItems.find((it) => it.id === explicitId);
+        if (dyn) {
+          if (collectedIds.has(dyn.id)) return false;
+          if (Math.hypot(player.x - dyn.x, player.y - dyn.y) - dyn.r <= INTERACT_REACH) {
+            return collectById(dyn.id, source);
+          }
+          if (source === 'pointer') {
+            pointer.pendingTargetId = dyn.id;
+            pointer.worldX = dyn.x;
+            pointer.worldY = dyn.y;
+            pointer.active = true;
+          }
+          return false;
+        }
+        return false;
+      }
+
+      // Keyboard E/Space (or generic interact): pick closest reachable object or stoke hearth
+      const target = findNearestInteractTarget();
+      if (!target) return false;
+      if (target.id === 'hearth') {
+        return performStoke(source);
+      }
+      return collectById(target.id, source);
+    }
+
+    return false;
+  }
+
   function resetWorld(nextMode) {
     mode = nextMode;
     elapsed = 0;
@@ -788,6 +1034,7 @@
     sheltered = false;
     shakeTime = 0;
     shakeAmp = 0;
+    lastActionInfo = null;
 
     wind.phase = 'calm';
     wind.timer = 15;
@@ -810,11 +1057,12 @@
     player.shiver = 0;
     resetScarf();
 
-    pointer.active = false;
-    pointer.hovering = false;
+    collectedIds.clear();
+    clearHeldInputs();
     resetInteractiveParts();
 
     dynamicItems = [];
+    nextDynamicId = 1;
     particles = [];
     footprints = [];
     popups = [];
@@ -901,8 +1149,6 @@
 
   function startGame() {
     audio.unlock();
-    keys.clear();
-    pointer.active = false;
     resetWorld('playing');
     audio.stoke();
   }
@@ -910,8 +1156,7 @@
   function togglePause() {
     if (mode === 'playing') {
       mode = 'paused';
-      keys.clear();
-      pointer.active = false;
+      clearHeldInputs();
       syncOverlays();
       updateHud();
     } else if (mode === 'paused') {
@@ -923,6 +1168,7 @@
 
   function endGame(reason) {
     mode = 'gameover';
+    clearHeldInputs();
     const finalScore = Math.floor(score);
     if (finalScore > bestScore) {
       bestScore = finalScore;
@@ -982,53 +1228,6 @@
     }
   }
 
-  function completePart(part) {
-    if (part.state === 'complete' && part.kind !== 'hearth') return;
-    part.state = 'complete';
-    part.selectedBy = 'none';
-    part.completedAt = elapsed;
-
-    if (part.kind === 'hearth') {
-      part.stokedTimer = 4.2;
-      if (tutorial.active && tutorial.step === 2) {
-        tutorial.step = 3;
-      }
-    } else if (part.kind === 'wood') {
-      player.carrying.push('wood');
-      score += 10;
-      audio.pickup('wood');
-      burst(part.x, part.y, 8, '#f2b874', 28, 82, 0.24, 0.46, 2.7);
-      addPopup(part.x, part.y - 16, '+WOOD', '#ffe0b3');
-      if (tutorial.active && tutorial.step === 1) {
-        tutorial.step = 2;
-      }
-    } else if (part.kind === 'coal') {
-      player.carrying.push('coal');
-      score += 20;
-      audio.pickup('coal');
-      burst(part.x, part.y, 10, '#ffb357', 30, 88, 0.26, 0.5, 2.8);
-      addPopup(part.x, part.y - 16, '+COAL', '#ffd294');
-    } else if (part.kind === 'supply') {
-      suppliesCollected += 1;
-      heat = Math.min(100, heat + 14);
-      player.stamina = 100;
-      score += 75;
-      audio.pickup('supply');
-      burst(part.x, part.y, 12, '#62f0df', 30, 102, 0.28, 0.54, 2.9);
-      addPopup(part.x, part.y - 16, '+14 HEAT · +75', '#8afff0');
-      if (tutorial.active && tutorial.step === 3) {
-        finishTutorial();
-      }
-    } else if (part.kind === 'lantern') {
-      heat = Math.min(100, heat + 8);
-      score += 25;
-      audio.pickup('lantern');
-      burst(part.x, part.y, 10, '#ffd97d', 22, 74, 0.28, 0.56, 2.8);
-      addPopup(part.x, part.y - 18, 'SHELTER LIT', '#ffe8a8');
-    }
-  }
-
-  // Manages idle / selected / complete transitions across all interactive camp parts
   function updateInteractiveParts(dt) {
     selectedPartId = null;
 
@@ -1050,8 +1249,8 @@
       const pointerOver = pointer.hovering && hitTestPart(part, pointer.worldX, pointer.worldY, 8);
       const nearPlayer =
         part.kind === 'hearth'
-          ? player.carrying.length > 0 && distToPart(part, player.x, player.y) <= 56
-          : distToPart(part, player.x, player.y) <= 38;
+          ? player.carrying.length > 0 && Math.hypot(player.x - CAMP_X, player.y - CAMP_Y) <= STOKE_REACH
+          : distToPart(part, player.x, player.y) <= INTERACT_REACH;
 
       if (pointerOver) {
         part.state = 'selected';
@@ -1067,21 +1266,36 @@
       }
     }
 
-    // Trigger physical completion actions when explorer reaches the part
-    for (const part of interactiveParts) {
-      if (part.state === 'complete' || part.kind === 'hearth') continue;
-      const reach = part.kind === 'lantern' ? 30 : 20;
-      if (distToPart(part, player.x, player.y) > reach) continue;
-
-      if ((part.kind === 'wood' || part.kind === 'coal') && player.carrying.length >= MAX_FUEL_CARRY) {
-        if (part.fullHintCooldown === undefined || elapsed > part.fullHintCooldown) {
-          addPopup(player.x, player.y - 26, 'PACK FULL', '#ffd2a1');
-          part.fullHintCooldown = elapsed + 1.2;
+    // Complete queued click-to-interact target once explorer arrives within shared reach
+    if (pointer.pendingTargetId) {
+      const targetId = pointer.pendingTargetId;
+      const part = getPart(targetId);
+      if (part) {
+        if (part.kind === 'hearth') {
+          if (Math.hypot(player.x - CAMP_X, player.y - CAMP_Y) <= STOKE_REACH) {
+            pointer.pendingTargetId = null;
+            pointer.active = false;
+            dispatchAction('stoke', { source: 'pointer' });
+          }
+        } else if (part.collected || collectedIds.has(part.id)) {
+          pointer.pendingTargetId = null;
+          pointer.active = false;
+        } else if (distToPart(part, player.x, player.y) <= INTERACT_REACH) {
+          pointer.pendingTargetId = null;
+          pointer.active = false;
+          dispatchAction('interact', { targetId: part.id, source: 'pointer' });
         }
-        continue;
+      } else {
+        const dyn = dynamicItems.find((it) => it.id === targetId);
+        if (!dyn || collectedIds.has(dyn.id)) {
+          pointer.pendingTargetId = null;
+          pointer.active = false;
+        } else if (Math.hypot(player.x - dyn.x, player.y - dyn.y) - dyn.r <= INTERACT_REACH) {
+          pointer.pendingTargetId = null;
+          pointer.active = false;
+          dispatchAction('interact', { targetId: dyn.id, source: 'pointer' });
+        }
       }
-
-      completePart(part);
     }
   }
 
@@ -1183,7 +1397,14 @@
         addPopup(CAMP_X, CAMP_Y - 30, wasOut ? 'FIRE RELIT!' : `+${fuelGain} FIRE`, '#ffd97d');
 
         const hearth = getPart('hearth');
-        if (hearth) completePart(hearth);
+        if (hearth) {
+          hearth.state = 'complete';
+          hearth.stokedTimer = 4.2;
+          hearth.completedAt = elapsed;
+          if (tutorial.active && tutorial.step === 2) {
+            tutorial.step = 3;
+          }
+        }
       }
     }
 
@@ -1202,7 +1423,6 @@
 
     score += dt * (wind.phase === 'gust' ? 9 : 4);
 
-    // Keep later blizzard hazards INACTIVE until the structured tutorial finishes
     if (tutorial.active) {
       wind.phase = 'calm';
       wind.strength += (0 - wind.strength) * Math.min(1, dt * 4);
@@ -1234,7 +1454,7 @@
       }
     }
 
-    // Input vector
+    // Shared movement vector (keyboard WASD/Arrows OR pointer hold/drag)
     let ix = 0;
     let iy = 0;
     if (keys.has('KeyW') || keys.has('ArrowUp')) iy -= 1;
@@ -1242,7 +1462,10 @@
     if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
     if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
 
-    if (ix === 0 && iy === 0 && pointer.active) {
+    if (ix !== 0 || iy !== 0) {
+      // Manual keyboard move cancels any queued click-to-walk target
+      pointer.pendingTargetId = null;
+    } else if (pointer.active) {
       const dx = pointer.worldX - player.x;
       const dy = pointer.worldY - player.y;
       const dist = Math.hypot(dx, dy);
@@ -1341,7 +1564,6 @@
       : (2.1 + Math.min(1.6, stormTime * 0.014)) * (wind.phase === 'gust' ? 1.4 : 1.0);
     fireFuel = Math.max(tutorial.active ? 55 : 0, fireFuel - burnRate * dt);
 
-    // Body heat (hearth warmth ring + lit shelter lantern pocket warmth)
     const warmRadius = getWarmRadius();
     const distToFire = Math.hypot(player.x - CAMP_X, player.y - CAMP_Y);
     const lantern = getPart('tent_lantern');
@@ -1388,63 +1610,19 @@
       });
     }
 
-    // Update idle / selected / complete states for every interactive camp object
+    if (player.tossCooldown > 0) player.tossCooldown -= dt;
+
+    // Update hover/proximity selection & complete queued click-to-interact actions
     updateInteractiveParts(dt);
 
-    // Auto-toss carried fuel into campfire hearth when within stoke reach
-    if (player.tossCooldown > 0) player.tossCooldown -= dt;
-    if (distToFire <= 76 && player.carrying.length > 0 && player.tossCooldown <= 0) {
-      const nextFuel = player.carrying.shift();
-      player.tossCooldown = 0.2;
-      tossedLogs.push({
-        kind: nextFuel,
-        startX: player.x,
-        startY: player.y - 5,
-        t: 0,
-        dur: 0.28,
-      });
-    }
-
-    // Post-tutorial dynamic pickups
+    // Advance bob animations for dynamic post-tutorial pickups (collected via E/Space or Click through same dispatchAction!)
     for (let i = dynamicItems.length - 1; i >= 0; i--) {
       const it = dynamicItems[i];
       it.age += dt;
       it.bob += dt * 3.4;
-
-      const d = Math.hypot(player.x - it.x, player.y - it.y);
-      if (d > player.r + it.r + 9) continue;
-
-      if (it.kind === 'wood' || it.kind === 'coal') {
-        if (player.carrying.length >= MAX_FUEL_CARRY) {
-          if (it.fullHintCooldown === undefined || elapsed > it.fullHintCooldown) {
-            addPopup(player.x, player.y - 26, 'PACK FULL', '#ffd2a1');
-            it.fullHintCooldown = elapsed + 1.2;
-          }
-          continue;
-        }
-        player.carrying.push(it.kind);
-        score += it.kind === 'coal' ? 20 : 10;
-        audio.pickup(it.kind);
-        burst(it.x, it.y, 8, it.kind === 'coal' ? '#ffb357' : '#f2b874', 28, 82, 0.24, 0.46, 2.7);
-        addPopup(it.x, it.y - 12, it.kind === 'coal' ? '+COAL' : '+WOOD', '#ffe0b3');
-        dynamicItems.splice(i, 1);
-      } else if (it.kind === 'supply') {
-        suppliesCollected += 1;
-        heat = Math.min(100, heat + 14);
-        player.stamina = 100;
-        score += 75;
-        audio.pickup('supply');
-        burst(it.x, it.y, 12, '#62f0df', 30, 102, 0.28, 0.54, 2.9);
-        addPopup(it.x, it.y - 12, '+14 HEAT · +75', '#8afff0');
-        dynamicItems.splice(i, 1);
-      } else if (it.kind === 'flare') {
-        heat = Math.min(100, heat + 24);
-        shieldTimer = Math.max(shieldTimer, 5.5);
-        score += 100;
-        audio.pickup('flare');
-        burst(it.x, it.y, 15, '#ff99b8', 36, 120, 0.3, 0.6, 3.1);
-        addPopup(it.x, it.y - 12, 'WARMTH SHIELD!', '#ffd6e2');
-        dynamicItems.splice(i, 1);
+      // Direct physical contact (walking straight onto pickup center) routes through the same collect-once action
+      if (Math.hypot(player.x - it.x, player.y - it.y) <= player.r + it.r * 0.55) {
+        dispatchAction('interact', { targetId: it.id, source: 'contact' });
       }
     }
 
@@ -1504,12 +1682,10 @@
     targetCtx.save();
     targetCtx.translate(sledProp.x, sledProp.y);
     targetCtx.rotate(sledProp.angle);
-
     targetCtx.fillStyle = 'rgba(6, 13, 24, 0.34)';
     targetCtx.beginPath();
     targetCtx.ellipse(2, 6, 24, 12, 0, 0, Math.PI * 2);
     targetCtx.fill();
-
     targetCtx.strokeStyle = '#384654';
     targetCtx.lineWidth = 3;
     targetCtx.lineCap = 'round';
@@ -1519,17 +1695,14 @@
     targetCtx.moveTo(-20, 7);
     targetCtx.lineTo(22, 7);
     targetCtx.stroke();
-
     targetCtx.fillStyle = '#4f4842';
     targetCtx.beginPath();
     targetCtx.roundRect(-16, -6, 30, 12, 2);
     targetCtx.fill();
-
     targetCtx.fillStyle = 'rgba(182, 212, 236, 0.45)';
     targetCtx.beginPath();
     targetCtx.ellipse(-8, -1, 9, 4.5, 0, 0, Math.PI * 2);
     targetCtx.fill();
-
     targetCtx.restore();
   }
 
@@ -1544,7 +1717,6 @@
       targetCtx.moveTo(0, 4);
       targetCtx.lineTo(0, -14);
       targetCtx.stroke();
-
       targetCtx.fillStyle = 'rgba(168, 92, 72, 0.55)';
       targetCtx.beginPath();
       targetCtx.moveTo(0, -14);
@@ -1557,7 +1729,6 @@
   }
 
   function drawWarmthGlow(targetCtx) {
-    // Shelter lantern pocket glow when lit ('complete')
     const lantern = getPart('tent_lantern');
     if (lantern && lantern.state === 'complete') {
       targetCtx.save();
@@ -1613,7 +1784,6 @@
     }
   }
 
-  // Draws the subtle green-gold checkmark badge signaling a 'complete' interactive object
   function drawCheckBadge(targetCtx, x, y, color = '#7affd4') {
     targetCtx.save();
     targetCtx.translate(x, y);
@@ -1624,7 +1794,6 @@
     targetCtx.arc(0, 0, 7, 0, Math.PI * 2);
     targetCtx.fill();
     targetCtx.stroke();
-
     targetCtx.strokeStyle = color;
     targetCtx.lineWidth = 1.8;
     targetCtx.lineCap = 'round';
@@ -1637,7 +1806,6 @@
     targetCtx.restore();
   }
 
-  // Draws selection reticle matching the part's exact geometry (circle or rect)
   function drawSelectionFrame(targetCtx, part) {
     const pulse = 0.5 + 0.5 * Math.sin(globalTime * 7);
     const { rx, ry } = getShapeBounds(part);
@@ -1669,11 +1837,9 @@
       targetCtx.moveTo(x2 - c, y2); targetCtx.lineTo(x2, y2); targetCtx.lineTo(x2, y2 - c);
       targetCtx.stroke();
     }
-
     targetCtx.restore();
   }
 
-  // Unified renderer for the 5 core interactive objects with unmistakable idle / selected / complete visuals
   function drawInteractivePart(targetCtx, part) {
     const isSelected = part.state === 'selected';
     const isComplete = part.state === 'complete';
@@ -1694,7 +1860,6 @@
 
     if (part.kind === 'wood') {
       if (isComplete) {
-        // Distinct COMPLETE state: cleared snow bed with twine remnant + check badge
         targetCtx.fillStyle = 'rgba(14, 24, 36, 0.34)';
         targetCtx.strokeStyle = 'rgba(255, 224, 152, 0.35)';
         targetCtx.lineWidth = 1.4;
@@ -1704,7 +1869,6 @@
         targetCtx.fill();
         targetCtx.stroke();
         targetCtx.setLineDash([]);
-        // Loose twine remnant
         targetCtx.strokeStyle = 'rgba(218, 184, 134, 0.5)';
         targetCtx.lineWidth = 1.6;
         targetCtx.beginPath();
@@ -1727,7 +1891,6 @@
       }
     } else if (part.kind === 'coal') {
       if (isComplete) {
-        // Distinct COMPLETE state: excavated dim ember socket + check badge
         targetCtx.fillStyle = 'rgba(18, 22, 30, 0.58)';
         targetCtx.strokeStyle = 'rgba(255, 180, 96, 0.35)';
         targetCtx.lineWidth = 1.4;
@@ -1755,7 +1918,6 @@
       }
     } else if (part.kind === 'supply') {
       if (isComplete) {
-        // Distinct COMPLETE state: opened empty crate with folded flaps + check badge
         targetCtx.fillStyle = 'rgba(16, 46, 54, 0.58)';
         targetCtx.strokeStyle = 'rgba(122, 255, 239, 0.45)';
         targetCtx.lineWidth = 1.6;
@@ -1763,10 +1925,8 @@
         targetCtx.roundRect(-12, -8, 24, 18, 3.5);
         targetCtx.fill();
         targetCtx.stroke();
-        // Open dark interior
         targetCtx.fillStyle = 'rgba(8, 20, 28, 0.8)';
         targetCtx.fillRect(-8, -5, 16, 10);
-        // Folded open side flaps
         targetCtx.fillStyle = '#246c75';
         targetCtx.fillRect(-16, -9, 5, 10);
         targetCtx.fillRect(11, -9, 5, 10);
@@ -1785,15 +1945,12 @@
         drawSupplyGlyph(targetCtx, isSelected);
       }
     } else if (part.kind === 'lantern') {
-      // Shelter lantern outside tent doorway
       targetCtx.scale(scaleBoost, scaleBoost);
       targetCtx.fillStyle = 'rgba(4, 10, 18, 0.5)';
       targetCtx.beginPath();
       targetCtx.ellipse(0, 10, 10, 5, 0, 0, Math.PI * 2);
       targetCtx.fill();
-
       if (isComplete) {
-        // Distinct COMPLETE state: blazing lit warm amber lantern + check badge
         targetCtx.fillStyle = 'rgba(255, 214, 118, 0.5)';
         targetCtx.beginPath();
         targetCtx.arc(0, -1, 18 + Math.sin(globalTime * 8) * 1.6, 0, Math.PI * 2);
@@ -1804,12 +1961,9 @@
         targetCtx.arc(0, -1, 17, 0, Math.PI * 2);
         targetCtx.fill();
       }
-
-      // Iron lantern stand base & cap
       targetCtx.fillStyle = '#2d3742';
       targetCtx.fillRect(-7, 5, 14, 4);
       targetCtx.fillRect(-8, -9, 16, 3.5);
-      // Lantern glass core (dim unlit idle vs glowing amber selected vs blazing gold complete)
       targetCtx.fillStyle = isComplete ? '#ffe28a' : isSelected ? '#ffb85c' : '#586d80';
       targetCtx.strokeStyle = isComplete ? '#fff7d6' : isSelected ? '#ffe5ad' : '#95adc2';
       targetCtx.lineWidth = 1.6;
@@ -1817,13 +1971,11 @@
       targetCtx.roundRect(-6, -5.5, 12, 11, 2.5);
       targetCtx.fill();
       targetCtx.stroke();
-      // Wire handle
       targetCtx.strokeStyle = '#9bb0c2';
       targetCtx.lineWidth = 1.4;
       targetCtx.beginPath();
       targetCtx.arc(0, -9, 5, Math.PI, Math.PI * 2);
       targetCtx.stroke();
-
       if (isComplete) {
         drawCheckBadge(targetCtx, 11, -11, '#ffd97d');
       }
@@ -1831,15 +1983,15 @@
 
     targetCtx.restore();
 
-    // Show crisp hover/selection state pill when player hovers with pointer (and not duplicating tutorial step pill)
     const isTutorialTarget =
       tutorial.active &&
       ((tutorial.step === 1 && part.id === 'wood_cache') ||
         (tutorial.step === 2 && part.id === 'hearth') ||
         (tutorial.step === 3 && part.id === 'supply_crate'));
 
-    if (mode === 'playing' && isSelected && part.selectedBy === 'pointer' && !isTutorialTarget) {
-      drawTagPill(targetCtx, part.x, part.y - (part.kind === 'hearth' ? 48 : 30), `${part.actionLabel} ${part.label}`, '#ffe082');
+    if (mode === 'playing' && isSelected && !isTutorialTarget) {
+      const bindLabel = part.kind === 'hearth' ? 'F/Click' : 'E/Click';
+      drawTagPill(targetCtx, part.x, part.y - (part.kind === 'hearth' ? 48 : 30), `${bindLabel} · ${part.actionLabel}`, '#ffe082');
     }
   }
 
@@ -1851,19 +2003,16 @@
     targetCtx.roundRect(-13, -2.5, 26, 7.8, 3.8);
     targetCtx.fill();
     targetCtx.stroke();
-
     targetCtx.fillStyle = bright ? '#df7c30' : '#c86f2c';
     targetCtx.beginPath();
     targetCtx.roundRect(-10.5, -8.5, 23, 7.8, 3.8);
     targetCtx.fill();
     targetCtx.stroke();
-
     targetCtx.fillStyle = '#ffebb8';
     targetCtx.beginPath();
     targetCtx.ellipse(11.5, 1.3, 2.7, 3.4, 0, 0, Math.PI * 2);
     targetCtx.ellipse(10.5, -4.6, 2.5, 3.2, 0, 0, Math.PI * 2);
     targetCtx.fill();
-
     targetCtx.strokeStyle = '#fff3d4';
     targetCtx.lineWidth = 2;
     targetCtx.beginPath();
@@ -1886,7 +2035,6 @@
     targetCtx.closePath();
     targetCtx.fill();
     targetCtx.stroke();
-
     const glow = 0.8 + 0.2 * Math.sin(globalTime * 6 + bob);
     targetCtx.strokeStyle = `rgba(255, 160, 48, ${glow.toFixed(3)})`;
     targetCtx.lineWidth = 2.4;
@@ -1907,7 +2055,6 @@
     targetCtx.roundRect(-11.5, -10.5, 23, 21, 4);
     targetCtx.fill();
     targetCtx.stroke();
-
     targetCtx.fillStyle = '#ffffff';
     targetCtx.fillRect(-2.5, -5.8, 5, 11.6);
     targetCtx.fillRect(-5.8, -2.5, 11.6, 5);
@@ -1926,7 +2073,6 @@
     targetCtx.translate(CAMP_X, CAMP_Y);
 
     if (isComplete) {
-      // Distinct COMPLETE (freshly stoked) radiant gold ring around hearth
       targetCtx.strokeStyle = 'rgba(255, 224, 128, 0.72)';
       targetCtx.lineWidth = 2.6;
       targetCtx.beginPath();
@@ -2006,6 +2152,11 @@
     }
 
     targetCtx.restore();
+
+    const isTutorialTarget = tutorial.active && tutorial.step === 2;
+    if (mode === 'playing' && isSelected && !isTutorialTarget) {
+      drawTagPill(targetCtx, CAMP_X, CAMP_Y - 48, 'F/Click · Stoke', '#ffe082');
+    }
   }
 
   function drawObstacle(targetCtx, ob) {
@@ -2017,9 +2168,7 @@
       targetCtx.beginPath();
       targetCtx.ellipse(7, 10, 42, 24, ob.angle || 0, 0, Math.PI * 2);
       targetCtx.fill();
-
       targetCtx.rotate(ob.angle || 0);
-
       targetCtx.strokeStyle = 'rgba(195, 220, 242, 0.22)';
       targetCtx.lineWidth = 1.3;
       targetCtx.beginPath();
@@ -2028,7 +2177,6 @@
       targetCtx.moveTo(34, 0);
       targetCtx.lineTo(48, 7);
       targetCtx.stroke();
-
       targetCtx.fillStyle = '#204454';
       targetCtx.beginPath();
       targetCtx.moveTo(-34, -20);
@@ -2037,7 +2185,6 @@
       targetCtx.lineTo(-36, 0);
       targetCtx.closePath();
       targetCtx.fill();
-
       targetCtx.fillStyle = '#8b573b';
       targetCtx.beginPath();
       targetCtx.moveTo(-36, 0);
@@ -2046,7 +2193,6 @@
       targetCtx.lineTo(-32, 20);
       targetCtx.closePath();
       targetCtx.fill();
-
       targetCtx.strokeStyle = 'rgba(20, 30, 40, 0.28)';
       targetCtx.lineWidth = 1.2;
       targetCtx.beginPath();
@@ -2055,19 +2201,16 @@
       targetCtx.moveTo(10, 0);
       targetCtx.lineTo(8, 20);
       targetCtx.stroke();
-
       targetCtx.fillStyle = '#bfd5e8';
       targetCtx.beginPath();
       targetCtx.roundRect(-32, -6, 64, 9.5, 4.5);
       targetCtx.fill();
-
       targetCtx.strokeStyle = '#4e3b2e';
       targetCtx.lineWidth = 2.4;
       targetCtx.beginPath();
       targetCtx.moveTo(-37, 0);
       targetCtx.lineTo(37, 0);
       targetCtx.stroke();
-
       targetCtx.fillStyle = '#182633';
       targetCtx.beginPath();
       targetCtx.moveTo(8, 20);
@@ -2075,7 +2218,6 @@
       targetCtx.lineTo(27, 20);
       targetCtx.closePath();
       targetCtx.fill();
-
       targetCtx.fillStyle = 'rgba(255, 204, 112, 0.36)';
       targetCtx.beginPath();
       targetCtx.arc(17.5, 16, 2.5, 0, Math.PI * 2);
@@ -2085,7 +2227,6 @@
       targetCtx.beginPath();
       targetCtx.ellipse(6, 8, ob.r * 1.04, ob.r * 0.78, 0.15, 0, Math.PI * 2);
       targetCtx.fill();
-
       targetCtx.fillStyle = '#334658';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.92, ob.r * 0.2);
@@ -2096,7 +2237,6 @@
       targetCtx.lineTo(-ob.r * 0.32, ob.r * 0.76);
       targetCtx.closePath();
       targetCtx.fill();
-
       targetCtx.fillStyle = '#233140';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.32, ob.r * 0.76);
@@ -2105,7 +2245,6 @@
       targetCtx.lineTo(0, ob.r * 0.08);
       targetCtx.closePath();
       targetCtx.fill();
-
       targetCtx.fillStyle = '#a8c2d8';
       targetCtx.beginPath();
       targetCtx.moveTo(-ob.r * 0.62, -ob.r * 0.5);
@@ -2159,7 +2298,6 @@
       targetCtx.roundRect(-11.5, -4.8, 20, 9.6, 3.8);
       targetCtx.fill();
       targetCtx.stroke();
-
       targetCtx.fillStyle = '#fff0a6';
       targetCtx.beginPath();
       targetCtx.arc(9, 0, 5.2 + Math.sin(globalTime * 12) * 1.2, 0, Math.PI * 2);
@@ -2213,19 +2351,19 @@
 
     if (tutorial.step === 1) {
       part = getPart('wood_cache');
-      label = 'Grab wood';
+      label = 'Grab wood (E / Click)';
       accent = '#ffd97d';
       ringR = 26;
       yOffset = 30;
     } else if (tutorial.step === 2) {
       part = getPart('hearth');
-      label = 'Bring to fire';
+      label = 'Stoke fire (F / Click)';
       accent = '#ffbc5e';
       ringR = 46;
       yOffset = 50;
     } else if (tutorial.step === 3) {
       part = getPart('supply_crate');
-      label = 'Get supply';
+      label = 'Get supply (E / Click)';
       accent = '#7affef';
       ringR = 26;
       yOffset = 30;
@@ -2385,12 +2523,10 @@
     targetCtx.save();
     targetCtx.translate(p.x, p.y);
     targetCtx.scale(p.scale, p.scale);
-
     targetCtx.fillStyle = 'rgba(6, 13, 24, 0.34)';
     targetCtx.beginPath();
     targetCtx.ellipse(5, 9, 25, 14, 0, 0, Math.PI * 2);
     targetCtx.fill();
-
     const layers = [
       { r: 26, y: 0, s: sway * 0.25, col: '#112733', snow: '#7f9eb8' },
       { r: 19.5, y: -10, s: sway * 0.55, col: '#153240', snow: '#9cb8cf' },
@@ -2401,13 +2537,11 @@
       targetCtx.beginPath();
       targetCtx.arc(ly.s, ly.y, ly.r, 0, Math.PI * 2);
       targetCtx.fill();
-
       targetCtx.fillStyle = ly.snow;
       targetCtx.beginPath();
       targetCtx.arc(ly.s - 2.5, ly.y - 3.5, ly.r * 0.68, Math.PI * 0.9, Math.PI * 2.05);
       targetCtx.fill();
     }
-
     targetCtx.restore();
   }
 
@@ -2503,7 +2637,6 @@
       drawables.push({ y: ob.y + ob.r * 0.25, draw: () => drawObstacle(ctx, ob) });
     }
     for (const part of interactiveParts) {
-      // Ensure tent lantern draws cleanly on top of the tent edge
       const sortY = part.kind === 'lantern' ? part.y + 34 : part.y;
       drawables.push({ y: sortY, draw: () => drawInteractivePart(ctx, part) });
     }
@@ -2580,53 +2713,77 @@
     };
   }
 
+  // Keyboard bindings routed through dispatchAction
   window.addEventListener('resize', resize);
 
   window.addEventListener('keydown', (e) => {
     const moveKeys = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
     if (moveKeys.includes(e.code)) e.preventDefault();
 
+    // Always track held movement/sprint keys
+    keys.add(e.code);
+
+    // One-shot actions ignore key repeat so one press strictly equals one action
+    if (e.repeat) return;
+
     if (e.code === 'KeyM') {
-      audio.muted = !audio.muted;
-      muteIconOn.classList.toggle('hidden', audio.muted);
-      muteIconOff.classList.toggle('hidden', !audio.muted);
+      dispatchAction('mute', { source: 'keyboard' });
       return;
     }
 
     if (e.code === 'KeyR') {
       if (mode === 'playing' || mode === 'paused' || mode === 'gameover') {
-        startGame();
+        dispatchAction('retry', { source: 'keyboard' });
       }
       return;
     }
 
     if (e.code === 'KeyP' || e.code === 'Escape') {
       if (mode === 'playing' || mode === 'paused') {
-        togglePause();
+        dispatchAction('pause', { source: 'keyboard' });
       }
       return;
     }
 
-    if (e.code === 'Enter' || e.code === 'Space') {
+    if (e.code === 'Enter') {
       if (mode === 'menu' || mode === 'gameover') {
-        startGame();
-        return;
+        dispatchAction('start', { source: 'keyboard' });
       }
+      return;
     }
 
-    keys.add(e.code);
+    if (e.code === 'Space') {
+      if (mode === 'menu' || mode === 'gameover') {
+        dispatchAction('start', { source: 'keyboard' });
+      } else if (mode === 'playing') {
+        dispatchAction('interact', { source: 'keyboard' });
+      }
+      return;
+    }
+
+    if (e.code === 'KeyE') {
+      dispatchAction('interact', { source: 'keyboard' });
+      return;
+    }
+
+    if (e.code === 'KeyF') {
+      dispatchAction('stoke', { source: 'keyboard' });
+    }
   });
 
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
   });
 
-  window.addEventListener('blur', () => {
-    keys.clear();
-    pointer.active = false;
-    pointer.hovering = false;
-  });
+  // Clear ALL held keyboard & pointer input whenever the window loses focus or tab hides
+  window.addEventListener('blur', clearHeldInputs);
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) clearHeldInputs();
+    });
+  }
 
+  // Pointer input routed through the EXACT same dispatchAction pipeline
   canvas.addEventListener('pointerdown', (e) => {
     const wp = screenToWorld(e.clientX, e.clientY);
     pointer.worldX = wp.x;
@@ -2635,6 +2792,29 @@
     updatePointerReadout(wp.x, wp.y);
     if (mode !== 'playing') return;
     audio.unlock();
+
+    // Check if the player clicked directly on a collectible part or the campfire hearth
+    for (const part of interactiveParts) {
+      if (part.kind === 'hearth') {
+        if (hitTestPart(part, wp.x, wp.y, 10)) {
+          dispatchAction('interact', { targetId: 'hearth', source: 'pointer' });
+          return;
+        }
+      } else if (!part.collected && !collectedIds.has(part.id) && hitTestPart(part, wp.x, wp.y, 10)) {
+        dispatchAction('interact', { targetId: part.id, source: 'pointer' });
+        return;
+      }
+    }
+
+    for (const it of dynamicItems) {
+      if (!collectedIds.has(it.id) && Math.hypot(wp.x - it.x, wp.y - it.y) <= it.r + 12) {
+        dispatchAction('interact', { targetId: it.id, source: 'pointer' });
+        return;
+      }
+    }
+
+    // Otherwise drag/hold steers movement toward the pointer
+    pointer.pendingTargetId = null;
     pointer.active = true;
   });
 
@@ -2666,21 +2846,15 @@
     pointer.active = false;
   });
 
-  startBtn.addEventListener('click', startGame);
-  restartBtn.addEventListener('click', startGame);
-  retryBarBtn.addEventListener('click', startGame);
-  pauseBtn.addEventListener('click', togglePause);
-  resumeBtn.addEventListener('click', togglePause);
-  pauseRestartBtn.addEventListener('click', startGame);
+  startBtn.addEventListener('click', () => dispatchAction('start', { source: 'pointer' }));
+  restartBtn.addEventListener('click', () => dispatchAction('retry', { source: 'pointer' }));
+  retryBarBtn.addEventListener('click', () => dispatchAction('retry', { source: 'pointer' }));
+  pauseBtn.addEventListener('click', () => dispatchAction('pause', { source: 'pointer' }));
+  resumeBtn.addEventListener('click', () => dispatchAction('pause', { source: 'pointer' }));
+  pauseRestartBtn.addEventListener('click', () => dispatchAction('retry', { source: 'pointer' }));
+  muteBtn.addEventListener('click', () => dispatchAction('mute', { source: 'pointer' }));
 
-  muteBtn.addEventListener('click', () => {
-    audio.unlock();
-    audio.muted = !audio.muted;
-    muteIconOn.classList.toggle('hidden', audio.muted);
-    muteIconOff.classList.toggle('hidden', !audio.muted);
-  });
-
-  // Expose read-only state snapshot getter for inspection/automated verification (no mutation!)
+  // Read-only snapshots for automated verification & inspection (no external mutation)
   window.__ICE_CAMP_PARTS__ = () =>
     interactiveParts.map((p) => ({
       id: p.id,
@@ -2689,6 +2863,7 @@
       shape: cloneShape(p.shape),
       state: p.state,
       selectedBy: p.selectedBy,
+      collected: p.collected,
       resetValue: {
         x: p.resetValue.x,
         y: p.resetValue.y,
@@ -2696,6 +2871,21 @@
         state: p.resetValue.state,
       },
     }));
+
+  window.__ICE_CAMP_STATE__ = () => ({
+    mode,
+    score: Math.floor(score),
+    heat: Math.round(heat),
+    fireFuel: Math.round(fireFuel),
+    suppliesCollected,
+    carrying: [...player.carrying],
+    collectedIds: [...collectedIds],
+    heldKeys: [...keys],
+    pointerActive: pointer.active,
+    pointerHovering: pointer.hovering,
+    lastAction: lastActionInfo ? { ...lastActionInfo } : null,
+    bindings: CONTROL_BINDINGS,
+  });
 
   // Single requestAnimationFrame loop (started exactly once!)
   let rafId = 0;

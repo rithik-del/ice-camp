@@ -168,16 +168,18 @@
       </div>
     </main>
 
-    <!-- Reserved bottom strip for instructions and Retry -->
-    <footer id="controlsBar" aria-label="Instructions and retry controls">
-      <p class="instructions-text">
-        <kbd>WASD</kbd>/<kbd>Arrows</kbd> Move
+    <!-- Reserved bottom strip for instructions, key/pointer bindings, and Retry -->
+    <footer id="controlsBar" aria-label="Control bindings and retry">
+      <p class="instructions-text" id="bindingsText">
+        <span class="bind"><kbd>WASD</kbd>/<kbd>Arrows</kbd> or Drag: Move</span>
         <span class="sep" aria-hidden="true">·</span>
-        <kbd>Shift</kbd> Sprint
+        <span class="bind"><kbd>E</kbd>/<kbd>Space</kbd> or Click: Collect</span>
         <span class="sep" aria-hidden="true">·</span>
-        Drag canvas to steer
+        <span class="bind"><kbd>F</kbd>/Click Fire: Stoke</span>
         <span class="sep" aria-hidden="true">·</span>
-        <span class="goal-note">Return wood &amp; coal to fire to maintain heat</span>
+        <span class="bind bind-opt"><kbd>Shift</kbd>: Sprint</span>
+        <span class="sep bind-opt" aria-hidden="true">·</span>
+        <span class="bind bind-opt"><kbd>P</kbd>: Pause</span>
       </p>
       <div class="footer-actions">
         <span class="coord-chip" id="pointerReadout" aria-label="Logical pointer coordinates">960×540</span>
