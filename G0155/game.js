@@ -2644,6 +2644,30 @@
     targetCtx.restore();
   }
 
+  function drawFrostSquallBand(targetCtx) {
+    if (currentLevel !== 2 || mode !== 'playing') return;
+    const frostBandY = CAMP_Y + Math.sin(stormTime * LEVEL_2_HAZARD.frostBandSpeed) * 140;
+    const halfH = LEVEL_2_HAZARD.frostBandHalfWidth;
+    const isWarn = wind.phase === 'warn';
+    const isActive = wind.phase === 'gust';
+    const alpha = isActive ? 0.24 : isWarn ? 0.14 + 0.08 * Math.sin(globalTime * 10) : 0.07;
+
+    targetCtx.save();
+    targetCtx.fillStyle = `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+    targetCtx.fillRect(0, frostBandY - halfH, WORLD_W, halfH * 2);
+    targetCtx.strokeStyle = isActive ? 'rgba(186, 236, 255, 0.55)' : 'rgba(125, 211, 252, 0.28)';
+    targetCtx.lineWidth = isActive ? 2 : 1.2;
+    targetCtx.setLineDash([10, 10]);
+    targetCtx.lineDashOffset = -globalTime * 40;
+    targetCtx.beginPath();
+    targetCtx.moveTo(0, frostBandY - halfH);
+    targetCtx.lineTo(WORLD_W, frostBandY - halfH);
+    targetCtx.moveTo(0, frostBandY + halfH);
+    targetCtx.lineTo(WORLD_W, frostBandY + halfH);
+    targetCtx.stroke();
+    targetCtx.restore();
+  }
+
   function drawSnowAndWind(targetCtx) {
     if (wind.strength > 0.14) {
       targetCtx.save();
@@ -2728,6 +2752,7 @@
     }
 
     drawSnowAndWind(ctx);
+    drawFrostSquallBand(ctx);
     drawTutorialHint(ctx);
     drawPopups(ctx);
 
