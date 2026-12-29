@@ -382,10 +382,10 @@
     const rng = createRng(99155);
 
     const bg = tctx.createRadialGradient(CAMP_X, CAMP_Y, 44, CAMP_X, CAMP_Y, 610);
-    bg.addColorStop(0, '#2a4158');
-    bg.addColorStop(0.45, '#1d3247');
-    bg.addColorStop(0.82, '#122234');
-    bg.addColorStop(1, '#0b1624');
+    bg.addColorStop(0, '#2e2b54');
+    bg.addColorStop(0.45, '#1f1d40');
+    bg.addColorStop(0.82, '#13122b');
+    bg.addColorStop(1, '#0b0a1c');
     tctx.fillStyle = bg;
     tctx.fillRect(0, 0, WORLD_W, WORLD_H);
 
@@ -2459,8 +2459,8 @@
     targetCtx.fill();
     targetCtx.stroke();
 
-    targetCtx.fillStyle = '#18a6bf';
-    targetCtx.strokeStyle = '#dff8ff';
+    targetCtx.fillStyle = '#e0533c';
+    targetCtx.strokeStyle = '#fff0e6';
     targetCtx.lineWidth = 1.4;
     targetCtx.beginPath();
     targetCtx.ellipse(0, 0, 10.8, 9.8, 0, 0, Math.PI * 2);
@@ -2472,7 +2472,7 @@
     targetCtx.arc(2.2, 0, 8, 0, Math.PI * 2);
     targetCtx.fill();
 
-    targetCtx.fillStyle = '#127c90';
+    targetCtx.fillStyle = '#b33b27';
     targetCtx.beginPath();
     targetCtx.arc(1, 0, 6.2, 0, Math.PI * 2);
     targetCtx.fill();
